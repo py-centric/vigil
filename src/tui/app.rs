@@ -1,70 +1,122 @@
 use crate::collectors::state::AppState;
 use crate::config::Config;
 use anyhow::Result;
-use crossterm::event::{self, Event, KeyCode, KeyEvent, KeyModifiers, MouseEvent, MouseEventKind, MouseButton};
+use crossterm::event::{
+    self, Event, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
+};
 use ratatui::{backend::Backend, layout::Rect, Terminal};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
+/// Display titles for each tab in the Vigil TUI header bar.
 pub const VIEW_TITLES: &[&str] = &[
-    "Dashboard", "Topology", "Gantt", "Redis", "Redis Streams",
-    "MongoDB", "Kafka", "RabbitMQ",
+    "Dashboard",
+    "Topology",
+    "Gantt",
+    "Redis",
+    "Redis Streams",
+    "MongoDB",
+    "Kafka",
+    "RabbitMQ",
 ];
 
+/// Acquires the shared collector [`AppState`] mutex, recovering gracefully if poisoned.
 pub fn lock_state(state: &Arc<Mutex<AppState>>) -> MutexGuard<'_, AppState> {
     state.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// Active tab view selected in the Vigil TUI.
 #[derive(Debug, Default, PartialEq, Eq, Clone, Copy)]
 pub enum ViewMode {
+    /// Unified overview of all infrastructure collectors and logs.
     #[default]
     Dashboard = 0,
+    /// Service topology graph view.
     Topology = 1,
+    /// Distributed trace Gantt timeline view.
     Gantt = 2,
+    /// Interactive Redis database, key, and value inspector.
     RedisExplorer = 3,
+    /// Redis Streams and stream entries inspector.
     RedisStreams = 4,
+    /// Interactive MongoDB database, collection, and document viewer.
     MongoExplorer = 5,
+    /// Kafka topic and message viewer.
     KafkaViewer = 6,
+    /// RabbitMQ queue and message viewer.
     RabbitMQViewer = 7,
 }
 
+/// Per-view selection cursors across multi-pane explorers.
 #[derive(Debug, Default)]
 pub struct ViewStates {
+    /// Cursor indices `[db, key, value]` for [`ViewMode::RedisExplorer`].
     pub redis_explorer: [usize; 3],
+    /// Cursor indices `[stream, entry]` for [`ViewMode::RedisStreams`].
     pub redis_streams: [usize; 2],
+    /// Cursor indices `[db, collection, doc]` for [`ViewMode::MongoExplorer`].
     pub mongo_explorer: [usize; 3],
+    /// Cursor indices `[topic, message]` for [`ViewMode::KafkaViewer`].
     pub kafka_viewer: [usize; 2],
+    /// Cursor indices `[queue, message]` for [`ViewMode::RabbitMQViewer`].
     pub rabbitmq_viewer: [usize; 2],
 }
 
+/// Top-level Vigil TUI application controller holding configuration, UI state, and collector state.
 pub struct App {
+    /// Merged CLI and TOML configuration.
     pub config: Config,
+    /// Currently active view tab.
     pub mode: ViewMode,
+    /// Whether the main TUI event loop should continue running.
     pub running: bool,
+    /// Whether interactive filter text entry is active.
     pub filter_mode: bool,
+    /// Current filter substring applied to explorer lists.
     pub filter_input: String,
+    /// Optional modal help or tooltip overlay text.
     pub tooltip: Option<String>,
+    /// Index of the focused panel within the active view.
     pub active_panel: usize,
+    /// Selection cursors per explorer view.
     pub states: ViewStates,
+    /// Bounding rectangles of rendered panels for mouse hit-testing.
     pub panel_areas: Vec<Rect>,
+    /// Bounding rectangle of the top tab bar for mouse tab switching.
     pub tab_area: Option<Rect>,
+    /// Shared collector state updated asynchronously by background tasks.
     pub app_state: Arc<Mutex<AppState>>,
+    /// Currently expanded MongoDB JSON document overlay content, if open.
     pub expanded_doc: Option<String>,
+    /// Whether line wrapping is enabled in document previews.
     pub wrap_enabled: bool,
+    /// Vertical scroll offset inside the expanded document popup.
     pub expanded_doc_scroll: usize,
+    /// Per-panel collapse flags on the dashboard overview.
     pub dashboard_collapsed: [bool; 7],
 }
 
 impl App {
+    /// Creates a new [`App`] and spawns all configured infrastructure collector tasks.
     pub fn new(config: Config) -> Self {
         let app_state = Arc::new(Mutex::new(AppState::default()));
-        
+
         // Start collectors
         crate::collectors::redis::start_redis_collector(config.redis.clone(), app_state.clone());
-        crate::collectors::mongodb::start_mongodb_collector(config.mongodb.clone(), app_state.clone());
+        crate::collectors::mongodb::start_mongodb_collector(
+            config.mongodb.clone(),
+            app_state.clone(),
+        );
         crate::collectors::kafka::start_kafka_collector(config.kafka.clone(), app_state.clone());
-        crate::collectors::rabbitmq::start_rabbitmq_collector(config.rabbitmq.clone(), app_state.clone());
-        crate::collectors::influxdb::start_influxdb_collector(config.influxdb.clone(), config.influxdb_token.clone(), app_state.clone());
+        crate::collectors::rabbitmq::start_rabbitmq_collector(
+            config.rabbitmq.clone(),
+            app_state.clone(),
+        );
+        crate::collectors::influxdb::start_influxdb_collector(
+            config.influxdb.clone(),
+            config.influxdb_token.clone(),
+            app_state.clone(),
+        );
 
         Self {
             config,
@@ -85,6 +137,7 @@ impl App {
         }
     }
 
+    /// Runs the Ratatui draw and keyboard/mouse event loop until the user quits.
     pub async fn run<B: Backend>(&mut self, terminal: &mut Terminal<B>) -> Result<()> {
         let tick_rate = Duration::from_millis(100);
         let mut last_tick = Instant::now();
@@ -125,7 +178,7 @@ impl App {
                 }
                 KeyCode::Char(c) if self.filter_input.len() < 64 => {
                     self.filter_input.push(c);
-                },
+                }
                 KeyCode::Backspace => {
                     self.filter_input.pop();
                 }
@@ -137,14 +190,38 @@ impl App {
         // Global shortcuts
         if key.modifiers.contains(KeyModifiers::SHIFT) {
             match key.code {
-                KeyCode::Char('R') => { self.mode = ViewMode::RedisExplorer; self.active_panel = 0; }
-                KeyCode::Char('M') => { self.mode = ViewMode::MongoExplorer; self.active_panel = 0; }
-                KeyCode::Char('S') => { self.mode = ViewMode::RedisStreams; self.active_panel = 0; }
-                KeyCode::Char('K') => { self.mode = ViewMode::KafkaViewer; self.active_panel = 0; }
-                KeyCode::Char('O') => { self.mode = ViewMode::RabbitMQViewer; self.active_panel = 0; }
-                KeyCode::Char('D') => { self.mode = ViewMode::Dashboard; self.active_panel = 0; }
-                KeyCode::Char('T') => { self.mode = ViewMode::Topology; self.active_panel = 0; }
-                KeyCode::Char('G') => { self.mode = ViewMode::Gantt; self.active_panel = 0; }
+                KeyCode::Char('R') => {
+                    self.mode = ViewMode::RedisExplorer;
+                    self.active_panel = 0;
+                }
+                KeyCode::Char('M') => {
+                    self.mode = ViewMode::MongoExplorer;
+                    self.active_panel = 0;
+                }
+                KeyCode::Char('S') => {
+                    self.mode = ViewMode::RedisStreams;
+                    self.active_panel = 0;
+                }
+                KeyCode::Char('K') => {
+                    self.mode = ViewMode::KafkaViewer;
+                    self.active_panel = 0;
+                }
+                KeyCode::Char('O') => {
+                    self.mode = ViewMode::RabbitMQViewer;
+                    self.active_panel = 0;
+                }
+                KeyCode::Char('D') => {
+                    self.mode = ViewMode::Dashboard;
+                    self.active_panel = 0;
+                }
+                KeyCode::Char('T') => {
+                    self.mode = ViewMode::Topology;
+                    self.active_panel = 0;
+                }
+                KeyCode::Char('G') => {
+                    self.mode = ViewMode::Gantt;
+                    self.active_panel = 0;
+                }
                 KeyCode::BackTab => self.prev_panel(),
                 _ => {}
             }
@@ -160,7 +237,8 @@ impl App {
                     return;
                 }
                 KeyCode::Down | KeyCode::Char('j') => {
-                    self.expanded_doc_scroll = self.expanded_doc_scroll.saturating_add(1).min(max_scroll);
+                    self.expanded_doc_scroll =
+                        self.expanded_doc_scroll.saturating_add(1).min(max_scroll);
                     return;
                 }
                 _ => {}
@@ -171,7 +249,8 @@ impl App {
             KeyCode::Char('q') => self.running = false,
             KeyCode::Char('c') => {
                 if self.mode == ViewMode::Dashboard {
-                    self.dashboard_collapsed[self.active_panel] = !self.dashboard_collapsed[self.active_panel];
+                    self.dashboard_collapsed[self.active_panel] =
+                        !self.dashboard_collapsed[self.active_panel];
                 }
             }
             KeyCode::Char('t') => self.cycle_view(),
@@ -233,7 +312,7 @@ impl App {
                     if inner_x >= inner_width {
                         return;
                     }
-                    
+
                     let titles = VIEW_TITLES;
                     // Tabs widget renders each tab as:
                     //   padding_left(1) + title + padding_right(1) + divider(3) (no divider after last)
@@ -265,8 +344,11 @@ impl App {
 
             for i in 0..self.panel_areas.len() {
                 let area = self.panel_areas[i];
-                if mouse.column >= area.x && mouse.column < area.x + area.width &&
-                   mouse.row >= area.y && mouse.row < area.y + area.height {
+                if mouse.column >= area.x
+                    && mouse.column < area.x + area.width
+                    && mouse.row >= area.y
+                    && mouse.row < area.y + area.height
+                {
                     let is_mongo_docs = self.mode == ViewMode::MongoExplorer && i == 2;
                     self.active_panel = i;
                     if let Some(state) = self.active_state_mut() {
@@ -343,10 +425,18 @@ impl App {
         let dbs = m_state.mongo_dbs.clone();
         let selected_db = state[0].min(dbs.len().saturating_sub(1));
         let db_name = dbs.get(selected_db).cloned().unwrap_or_default();
-        let cols = m_state.mongo_collections.get(&db_name).cloned().unwrap_or_default();
+        let cols = m_state
+            .mongo_collections
+            .get(&db_name)
+            .cloned()
+            .unwrap_or_default();
         let selected_col = state[1].min(cols.len().saturating_sub(1));
         let col_name = cols.get(selected_col).cloned().unwrap_or_default();
-        let docs = m_state.mongo_docs.get(&(db_name, col_name)).cloned().unwrap_or_default();
+        let docs = m_state
+            .mongo_docs
+            .get(&(db_name, col_name))
+            .cloned()
+            .unwrap_or_default();
         let doc_idx = state[2].min(docs.len().saturating_sub(1));
         if let Some(doc) = docs.get(doc_idx) {
             self.expanded_doc = Some(doc.clone());

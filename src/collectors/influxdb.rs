@@ -1,6 +1,6 @@
+use crate::collectors::state::AppState;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use crate::collectors::state::AppState;
 
 #[derive(serde::Deserialize)]
 struct OrgInfo {
@@ -22,6 +22,7 @@ struct BucketsResponse {
     buckets: Vec<BucketInfo>,
 }
 
+/// Spawns a background Tokio task polling InfluxDB organizations and buckets into `state`.
 pub fn start_influxdb_collector(uri: String, token: Option<String>, state: Arc<Mutex<AppState>>) {
     tokio::spawn(async move {
         loop {
@@ -37,7 +38,9 @@ pub fn start_influxdb_collector(uri: String, token: Option<String>, state: Arc<M
                         s.influxdb_online = false;
                         let err_msg = format!("InfluxDB Error: {}", e);
                         if s.logs.is_empty() || s.logs.last() != Some(&err_msg) {
-                            if s.logs.len() > 100 { s.logs.remove(0); }
+                            if s.logs.len() > 100 {
+                                s.logs.remove(0);
+                            }
                             s.logs.push(err_msg);
                         }
                     }
@@ -48,13 +51,17 @@ pub fn start_influxdb_collector(uri: String, token: Option<String>, state: Arc<M
     });
 }
 
-async fn fetch_all(uri: &str, token: &Option<String>, state: &Arc<Mutex<AppState>>) -> anyhow::Result<()> {
+async fn fetch_all(
+    uri: &str,
+    token: &Option<String>,
+    state: &Arc<Mutex<AppState>>,
+) -> anyhow::Result<()> {
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(5))
         .build()?;
 
     let auth_token = token.as_deref().unwrap_or("").trim();
-    
+
     // Test connection with /ping or /health
     let health_url = format!("{}/health", uri);
     let health_resp = client.get(&health_url).send().await?;
@@ -70,7 +77,7 @@ async fn fetch_all(uri: &str, token: &Option<String>, state: &Arc<Mutex<AppState
         .header("Authorization", format!("Token {}", auth_token))
         .send()
         .await?;
-        
+
     if orgs_resp.status().is_success() {
         if let Ok(data) = orgs_resp.json::<OrgsResponse>().await {
             for o in data.orgs {
@@ -89,17 +96,21 @@ async fn fetch_all(uri: &str, token: &Option<String>, state: &Arc<Mutex<AppState
         .header("Authorization", format!("Token {}", auth_token))
         .send()
         .await?;
-        
+
     if buckets_resp.status().is_success() {
         if let Ok(data) = buckets_resp.json::<BucketsResponse>().await {
             for b in data.buckets {
-                if !b.name.starts_with('_') { // skip internal
+                if !b.name.starts_with('_') {
+                    // skip internal
                     bucket_names.push(b.name);
                 }
             }
         }
     } else {
-        anyhow::bail!("InfluxDB /api/v2/buckets returned {}", buckets_resp.status());
+        anyhow::bail!(
+            "InfluxDB /api/v2/buckets returned {}",
+            buckets_resp.status()
+        );
     }
 
     if let Ok(mut s) = state.lock() {
