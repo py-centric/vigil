@@ -10,6 +10,8 @@ use crate::brokers::{
     AlertSeverity, BrokerEndpoints, BrokerKind, VigilSnapshot, format_readonly_payload,
     probe_all_brokers,
 };
+use crate::chronotrace::ChronoTraceSnapshot;
+use crate::profiler_panel::render_chronotrace_panel;
 
 const BG_BASE: u32 = 0x0F111A;
 const BG_SURFACE: u32 = 0x171B29;
@@ -29,11 +31,13 @@ pub enum VigilTab {
     RabbitMq,
     MongoDb,
     LagAlerts,
+    ChronoTrace,
 }
 
 pub struct VigilWorkspace {
     pub endpoints: BrokerEndpoints,
     pub snapshot: VigilSnapshot,
+    pub chronotrace: ChronoTraceSnapshot,
     pub active_tab: VigilTab,
     pub selected_resource: usize,
     pub redact_secrets: bool,
@@ -43,10 +47,12 @@ pub struct VigilWorkspace {
 impl VigilWorkspace {
     pub fn new(endpoints: BrokerEndpoints) -> Self {
         let snapshot = probe_all_brokers(&endpoints);
+        let chronotrace = ChronoTraceSnapshot::load_from_env_or_default();
         let online_count = snapshot.health.iter().filter(|h| h.online).count();
         Self {
             endpoints,
             snapshot,
+            chronotrace,
             active_tab: VigilTab::Overview,
             selected_resource: 0,
             redact_secrets: true,
@@ -58,9 +64,10 @@ impl VigilWorkspace {
 
     fn refresh(&mut self) {
         self.snapshot = probe_all_brokers(&self.endpoints);
+        self.chronotrace = ChronoTraceSnapshot::load_from_env_or_default();
         let online_count = self.snapshot.health.iter().filter(|h| h.online).count();
         self.status_line = format!(
-            "Refreshed broker probes | {online_count}/4 online | Read-Only Payload Viewer active"
+            "Refreshed broker probes & ChronoTrace snapshot | {online_count}/4 online | Read-Only Payload Viewer active"
         );
     }
 
@@ -72,6 +79,7 @@ impl VigilWorkspace {
             (VigilTab::RabbitMq, "RabbitMQ"),
             (VigilTab::MongoDb, "MongoDB"),
             (VigilTab::LagAlerts, "Lag Alerts"),
+            (VigilTab::ChronoTrace, "ChronoTrace"),
         ];
         let mut bar = div().flex().flex_row().gap_2().px_4().py_2().bg(rgb(BG_SURFACE));
         for (tab, label) in tabs {
@@ -342,6 +350,7 @@ impl Render for VigilWorkspace {
                 .render_resource_list(Some(BrokerKind::MongoDb), cx)
                 .into_any_element(),
             VigilTab::LagAlerts => self.render_alerts_panel().into_any_element(),
+            VigilTab::ChronoTrace => render_chronotrace_panel(&self.chronotrace).into_any_element(),
         };
 
         div()
