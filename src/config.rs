@@ -2,13 +2,20 @@ use clap::Parser;
 use serde::{Deserialize, Serialize};
 use std::fs;
 
+/// Optional connection settings loaded from `config.toml`.
 #[derive(Serialize, Deserialize, Debug, Clone, Default)]
 pub struct AppConfig {
+    /// Redis connection URL override.
     pub redis: Option<String>,
+    /// MongoDB connection URI override.
     pub mongodb: Option<String>,
+    /// Comma-separated Kafka broker addresses.
     pub kafka: Option<String>,
+    /// RabbitMQ AMQP connection URL override.
     pub rabbitmq: Option<String>,
+    /// InfluxDB base HTTP URL override.
     pub influxdb: Option<String>,
+    /// InfluxDB API authentication token.
     pub influxdb_token: Option<String>,
 }
 
@@ -45,18 +52,27 @@ pub struct CliArgs {
     pub trace_id: Option<String>,
 }
 
+/// Resolved runtime connection configuration merged from CLI flags, `config.toml`, and defaults.
 #[derive(Debug, Clone)]
 pub struct Config {
+    /// Redis connection URL.
     pub redis: String,
+    /// MongoDB connection URI.
     pub mongodb: String,
+    /// Kafka bootstrap broker list.
     pub kafka: String,
+    /// RabbitMQ AMQP URI.
     pub rabbitmq: String,
+    /// InfluxDB HTTP endpoint URL.
     pub influxdb: String,
+    /// Optional InfluxDB API token.
     pub influxdb_token: Option<String>,
+    /// Optional trace ID filter for log and Gantt inspection.
     pub trace_id: Option<String>,
 }
 
 impl Config {
+    /// Parses CLI arguments and merges optional `config.toml` and environment defaults.
     pub fn load() -> Self {
         let cli = CliArgs::parse();
 
@@ -70,12 +86,30 @@ impl Config {
         }
 
         Self {
-            redis: cli.redis.or(toml_cfg.redis).unwrap_or_else(|| "redis://127.0.0.1:6379".to_string()),
-            mongodb: cli.mongodb.or(toml_cfg.mongodb).unwrap_or_else(|| "mongodb://127.0.0.1:27017".to_string()),
-            kafka: cli.kafka.or(toml_cfg.kafka).unwrap_or_else(|| "127.0.0.1:9092".to_string()),
-            rabbitmq: cli.rabbitmq.or(toml_cfg.rabbitmq).unwrap_or_else(|| "amqp://127.0.0.1:5672/%2f".to_string()),
-            influxdb: cli.influxdb.or(toml_cfg.influxdb).unwrap_or_else(|| "http://127.0.0.1:8086".to_string()),
-            influxdb_token: cli.influxdb_token.or(toml_cfg.influxdb_token).or_else(|| std::env::var("INFLUXDB_TOKEN").ok()),
+            redis: cli
+                .redis
+                .or(toml_cfg.redis)
+                .unwrap_or_else(|| "redis://127.0.0.1:6379".to_string()),
+            mongodb: cli
+                .mongodb
+                .or(toml_cfg.mongodb)
+                .unwrap_or_else(|| "mongodb://127.0.0.1:27017".to_string()),
+            kafka: cli
+                .kafka
+                .or(toml_cfg.kafka)
+                .unwrap_or_else(|| "127.0.0.1:9092".to_string()),
+            rabbitmq: cli
+                .rabbitmq
+                .or(toml_cfg.rabbitmq)
+                .unwrap_or_else(|| "amqp://127.0.0.1:5672/%2f".to_string()),
+            influxdb: cli
+                .influxdb
+                .or(toml_cfg.influxdb)
+                .unwrap_or_else(|| "http://127.0.0.1:8086".to_string()),
+            influxdb_token: cli
+                .influxdb_token
+                .or(toml_cfg.influxdb_token)
+                .or_else(|| std::env::var("INFLUXDB_TOKEN").ok()),
             trace_id: cli.trace_id,
         }
     }

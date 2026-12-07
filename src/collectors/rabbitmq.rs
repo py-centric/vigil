@@ -1,6 +1,6 @@
+use crate::collectors::state::AppState;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use crate::collectors::state::AppState;
 
 fn mgmt_base_url(amqp_uri: &str) -> String {
     let host = amqp_uri
@@ -10,6 +10,7 @@ fn mgmt_base_url(amqp_uri: &str) -> String {
     format!("http://{}:15672", host)
 }
 
+/// Spawns a background Tokio task polling RabbitMQ queues and messages into `state`.
 pub fn start_rabbitmq_collector(uri: String, state: Arc<Mutex<AppState>>) {
     tokio::spawn(async move {
         loop {
@@ -25,7 +26,9 @@ pub fn start_rabbitmq_collector(uri: String, state: Arc<Mutex<AppState>>) {
                         s.rabbitmq_online = false;
                         let err_msg = format!("RabbitMQ Error: {}", e);
                         if s.logs.is_empty() || s.logs.last() != Some(&err_msg) {
-                            if s.logs.len() > 100 { s.logs.remove(0); }
+                            if s.logs.len() > 100 {
+                                s.logs.remove(0);
+                            }
                             s.logs.push(err_msg);
                         }
                     }
