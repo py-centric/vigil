@@ -1,4 +1,6 @@
+/// TUI application state machine and input event loop.
 pub mod app;
+/// Ratatui view rendering functions for each infrastructure tab.
 pub mod views;
 
 use anyhow::Result;
