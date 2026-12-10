@@ -216,7 +216,7 @@ pub fn default_inspected_resources() -> Vec<StreamResource> {
             name: "payments.settlement.v1".to_string(),
             partitions_or_keys: 6,
             consumer_lag: 1420,
-            sample_payload: r#"{"event":"settlement.posted","amount_cents":125000,"currency":"ZAR","token":"sk_live_secret_redacted"}"#.to_string(),
+            sample_payload: r#"{"event":"settlement.posted","amount_cents":125000,"currency":"ZAR","token":"test_token_placeholder"}"#.to_string(),
         },
         StreamResource {
             broker: BrokerKind::Kafka,
