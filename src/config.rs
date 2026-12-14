@@ -5,9 +5,9 @@ use std::fs;
 /// Optional connection settings loaded from `config.toml`.
 #[derive(Serialize, Deserialize, Debug, Clone, Default)]
 pub struct AppConfig {
-    /// Redis connection URL override.
+    /// Redis / Valkey connection URL override.
     pub redis: Option<String>,
-    /// MongoDB connection URI override.
+    /// MongoDB / FerretDB connection URI override.
     pub mongodb: Option<String>,
     /// Comma-separated Kafka broker addresses.
     pub kafka: Option<String>,
@@ -23,11 +23,11 @@ pub struct AppConfig {
 #[derive(Parser, Debug, Clone)]
 #[command(author, version, about, long_about = None)]
 pub struct CliArgs {
-    /// Redis connection URL or port
+    /// Redis / Valkey connection URL or port
     #[arg(long)]
     pub redis: Option<String>,
 
-    /// MongoDB connection URL
+    /// MongoDB / FerretDB connection URL
     #[arg(long)]
     pub mongodb: Option<String>,
 
@@ -55,9 +55,9 @@ pub struct CliArgs {
 /// Resolved runtime connection configuration merged from CLI flags, `config.toml`, and defaults.
 #[derive(Debug, Clone)]
 pub struct Config {
-    /// Redis connection URL.
+    /// Redis / Valkey connection URL.
     pub redis: String,
-    /// MongoDB connection URI.
+    /// MongoDB / FerretDB connection URI.
     pub mongodb: String,
     /// Kafka bootstrap broker list.
     pub kafka: String,

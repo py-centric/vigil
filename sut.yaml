@@ -1,8 +1,14 @@
 # System Under Test for vigil (ADR-L0-DX-07)
 name: "vigil"
 type: HTTP
-base_url: "http://127.0.0.1:8080"
+base_url: "http://127.0.0.1:18096"
 security_allowlist:
   allowed_paths:
-    - "/health**"
+    - "/health"
+    - "/health/*"
+    - "/showcase.html"
+    - "/api/brokers"
     - "/api/**"
+  allowed_cli_commands: []
+max_parallel_connections: 10
+retention_days: 90

@@ -4,3 +4,5 @@ dist/
 *.AppImage
 *.log
 .gemini/
+tea.db
+tests/.tea-cache/

@@ -1,5 +1,5 @@
 #![forbid(unsafe_code)]
-//! GPUI workspace UI for `vigil-gpui`.
+//! Fortune-500 GPUI workspace UI for `vigil-gpui`.
 
 use gpui::{
     Context, InteractiveElement, IntoElement, ParentElement, Render, StatefulInteractiveElement,
@@ -7,21 +7,13 @@ use gpui::{
 };
 
 use crate::brokers::{
-    AlertSeverity, BrokerEndpoints, BrokerKind, VigilSnapshot, format_readonly_payload,
-    probe_all_brokers,
+    AlertSeverity, AlertThresholds, BrokerEndpoints, BrokerKind, ClusterProfile, ResourceSort,
+    SeverityFilter, VigilSnapshot, default_cluster_profiles, evaluate_lag_alerts,
+    format_tabular_u64, probe_all_brokers_with_config,
 };
 use crate::chronotrace::ChronoTraceSnapshot;
 use crate::profiler_panel::render_chronotrace_panel;
-
-const BG_BASE: u32 = 0x0F111A;
-const BG_SURFACE: u32 = 0x171B29;
-const BG_CARD: u32 = 0x1F2538;
-const ACCENT: u32 = 0x7C3AED;
-const TEXT_PRIMARY: u32 = 0xF3F4F6;
-const TEXT_MUTED: u32 = 0x9CA3AF;
-const GREEN: u32 = 0x22C55E;
-const AMBER: u32 = 0xF59E0B;
-const RED: u32 = 0xEF4444;
+use crate::theme::{ThemeMode, ThemePalette};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum VigilTab {
@@ -32,348 +24,187 @@ pub enum VigilTab {
     MongoDb,
     LagAlerts,
     ChronoTrace,
+    Settings,
 }
 
 pub struct VigilWorkspace {
-    pub endpoints: BrokerEndpoints,
+    pub profiles: Vec<ClusterProfile>,
+    pub active_profile: usize,
+    pub thresholds: AlertThresholds,
     pub snapshot: VigilSnapshot,
     pub chronotrace: ChronoTraceSnapshot,
+    pub theme: ThemeMode,
     pub active_tab: VigilTab,
+    pub severity_filter: SeverityFilter,
+    pub sort_order: ResourceSort,
     pub selected_resource: usize,
     pub redact_secrets: bool,
+    pub show_onboarding: bool,
+    pub show_shortcuts: bool,
+    pub is_probing: bool,
+    pub probe_count: u64,
     pub status_line: String,
 }
 
 impl VigilWorkspace {
     pub fn new(endpoints: BrokerEndpoints) -> Self {
-        let snapshot = probe_all_brokers(&endpoints);
+        let profiles = default_cluster_profiles(&endpoints);
+        let thresholds = AlertThresholds::default();
+        let snapshot = probe_all_brokers_with_config(&endpoints, &thresholds);
         let chronotrace = ChronoTraceSnapshot::load_from_env_or_default();
         let online_count = snapshot.health.iter().filter(|h| h.online).count();
         Self {
-            endpoints,
+            profiles,
+            active_profile: 0,
+            thresholds,
             snapshot,
             chronotrace,
+            theme: ThemeMode::Dark,
             active_tab: VigilTab::Overview,
+            severity_filter: SeverityFilter::All,
+            sort_order: ResourceSort::LagDesc,
             selected_resource: 0,
             redact_secrets: true,
+            show_onboarding: true,
+            show_shortcuts: false,
+            is_probing: false,
+            probe_count: 1,
             status_line: format!(
-                "Read-Only Mode Active | {online_count}/4 brokers online | Click any topic/queue to inspect payload"
+                "Profile: prod-za-jhb-01 | {online_count}/4 brokers online | Read-Only TCP Probe Mode | Press ? for shortcuts"
             ),
         }
     }
 
-    fn refresh(&mut self) {
-        self.snapshot = probe_all_brokers(&self.endpoints);
-        self.chronotrace = ChronoTraceSnapshot::load_from_env_or_default();
-        let online_count = self.snapshot.health.iter().filter(|h| h.online).count();
+    pub fn active_cluster(&self) -> Option<&ClusterProfile> {
+        self.profiles
+            .get(self.active_profile)
+            .or_else(|| self.profiles.first())
+    }
+
+    pub fn switch_profile(&mut self, idx: usize) {
+        if idx < self.profiles.len() {
+            self.active_profile = idx;
+            self.refresh();
+        }
+    }
+
+    pub fn refresh(&mut self) {
+        self.is_probing = true;
+        if let Some(cluster) = self.active_cluster().cloned() {
+            self.snapshot = probe_all_brokers_with_config(&cluster.endpoints, &self.thresholds);
+            self.chronotrace = ChronoTraceSnapshot::load_from_env_or_default();
+            self.probe_count = self.probe_count.saturating_add(1);
+            let online_count = self.snapshot.health.iter().filter(|h| h.online).count();
+            self.status_line = format!(
+                "Profile: {} ({}) | Probe #{} complete | {online_count}/4 brokers online | Timeout: {} ms",
+                cluster.name, cluster.region, self.probe_count, self.thresholds.probe_timeout_ms
+            );
+        }
+        self.is_probing = false;
+    }
+
+    pub fn apply_thresholds(&mut self, thresholds: AlertThresholds) {
+        self.thresholds = thresholds;
+        self.snapshot.alerts = evaluate_lag_alerts(
+            &self.snapshot.resources,
+            self.thresholds.warn_lag,
+            self.thresholds.critical_lag,
+        );
         self.status_line = format!(
-            "Refreshed broker probes & ChronoTrace snapshot | {online_count}/4 online | Read-Only Payload Viewer active"
+            "Alert thresholds updated | Warn >= {} | Critical >= {} | Probe timeout: {} ms",
+            format_tabular_u64(self.thresholds.warn_lag),
+            format_tabular_u64(self.thresholds.critical_lag),
+            self.thresholds.probe_timeout_ms
         );
     }
 
-    fn render_tabs(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let tabs = [
-            (VigilTab::Overview, "Overview"),
-            (VigilTab::Kafka, "Kafka"),
-            (VigilTab::Redis, "Redis"),
-            (VigilTab::RabbitMq, "RabbitMQ"),
-            (VigilTab::MongoDb, "MongoDB"),
-            (VigilTab::LagAlerts, "Lag Alerts"),
-            (VigilTab::ChronoTrace, "ChronoTrace"),
-        ];
-        let mut bar = div().flex().flex_row().gap_2().px_4().py_2().bg(rgb(BG_SURFACE));
-        for (tab, label) in tabs {
-            let active = self.active_tab == tab;
-            bar = bar.child(
+    pub fn reset_filters(&mut self) {
+        self.severity_filter = SeverityFilter::All;
+        self.sort_order = ResourceSort::LagDesc;
+        self.status_line = "Filters reset to All severities (Lag Desc)".to_string();
+    }
+
+    fn render_header(&self, p: &ThemePalette, cx: &mut Context<Self>) -> impl IntoElement {
+        let mut cluster_pills = div().flex().flex_row().gap_1().items_center();
+        for (idx, prof) in self.profiles.iter().enumerate() {
+            let active = idx == self.active_profile;
+            cluster_pills = cluster_pills.child(
                 div()
-                    .id(label)
-                    .px_3()
+                    .id(("cluster-prof", idx))
+                    .px_2()
                     .py_1()
-                    .rounded_md()
-                    .cursor_pointer()
-                    .bg(rgb(if active { ACCENT } else { BG_CARD }))
-                    .text_sm()
-                    .text_color(rgb(TEXT_PRIMARY))
-                    .on_click(cx.listener(move |this, _ev, _win, cx| {
-                        this.active_tab = tab;
-                        cx.notify();
-                    }))
-                    .child(label),
-            );
-        }
-        bar
-    }
-
-    fn render_broker_health_grid(&self) -> impl IntoElement {
-        let mut row = div().flex().flex_row().gap_3();
-        for h in &self.snapshot.health {
-            let color = if h.online { GREEN } else { AMBER };
-            row = row.child(
-                div()
-                    .flex_1()
-                    .p_3()
-                    .rounded_md()
-                    .bg(rgb(BG_CARD))
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .child(
-                        div()
-                            .flex()
-                            .flex_row()
-                            .justify_between()
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .text_color(rgb(TEXT_PRIMARY))
-                                    .child(h.kind.label()),
-                            )
-                            .child(
-                                div()
-                                    .px_2()
-                                    .rounded_sm()
-                                    .bg(rgb(color))
-                                    .text_xs()
-                                    .text_color(rgb(0x0B0A10))
-                                    .child(if h.online { "UP" } else { "OFFLINE" }),
-                            ),
-                    )
-                    .child(div().text_xs().text_color(rgb(TEXT_MUTED)).child(h.endpoint.clone()))
-                    .child(div().text_xs().text_color(rgb(color)).child(h.detail.clone())),
-            );
-        }
-        row
-    }
-
-    fn render_resource_list(
-        &self,
-        filter: Option<BrokerKind>,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
-        let mut list = div().flex().flex_col().gap_2();
-        for (idx, res) in self.snapshot.resources.iter().enumerate() {
-            if let Some(kind) = filter
-                && res.broker != kind
-            {
-                continue;
-            }
-            let selected = self.selected_resource == idx;
-            let lag_color = if res.consumer_lag >= 1000 {
-                RED
-            } else if res.consumer_lag >= 100 {
-                AMBER
-            } else {
-                GREEN
-            };
-            list = list.child(
-                div()
-                    .id(("res-row", idx))
-                    .flex()
-                    .flex_row()
-                    .justify_between()
-                    .items_center()
-                    .p_3()
-                    .rounded_md()
-                    .cursor_pointer()
-                    .bg(rgb(if selected { 0x2E244D } else { BG_CARD }))
-                    .on_click(cx.listener(move |this, _ev, _win, cx| {
-                        this.selected_resource = idx;
-                        cx.notify();
-                    }))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .gap_1()
-                            .child(
-                                div()
-                                    .text_sm()
-                                    .text_color(rgb(TEXT_PRIMARY))
-                                    .child(format!("[{}] {}", res.broker.label(), res.name)),
-                            )
-                            .child(
-                                div()
-                                    .text_xs()
-                                    .text_color(rgb(TEXT_MUTED))
-                                    .child(format!("partitions/keys: {}", res.partitions_or_keys)),
-                            ),
-                    )
-                    .child(
-                        div()
-                            .px_2()
-                            .py_1()
-                            .rounded_sm()
-                            .bg(rgb(BG_SURFACE))
-                            .text_xs()
-                            .text_color(rgb(lag_color))
-                            .child(format!("lag: {}", res.consumer_lag)),
-                    ),
-            );
-        }
-        list
-    }
-
-    fn render_alerts_panel(&self) -> impl IntoElement {
-        let mut list = div().flex().flex_col().gap_2();
-        for alert in &self.snapshot.alerts {
-            let color = match alert.severity {
-                AlertSeverity::Critical => RED,
-                AlertSeverity::Warn => AMBER,
-                AlertSeverity::Ok => GREEN,
-            };
-            list = list.child(
-                div()
-                    .p_3()
-                    .rounded_md()
-                    .bg(rgb(BG_CARD))
-                    .flex()
-                    .flex_row()
-                    .justify_between()
-                    .items_center()
-                    .child(
-                        div()
-                            .text_sm()
-                            .text_color(rgb(TEXT_PRIMARY))
-                            .child(alert.message.clone()),
-                    )
-                    .child(
-                        div()
-                            .px_2()
-                            .py_1()
-                            .rounded_sm()
-                            .bg(rgb(color))
-                            .text_xs()
-                            .text_color(rgb(0x0B0A10))
-                            .child(alert.severity.label()),
-                    ),
-            );
-        }
-        list
-    }
-
-    fn render_payload_viewer(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let selected = self
-            .snapshot
-            .resources
-            .get(self.selected_resource)
-            .or_else(|| self.snapshot.resources.first());
-        let (title, body, byte_len) = match selected {
-            Some(res) => {
-                let formatted = format_readonly_payload(&res.sample_payload, self.redact_secrets);
-                let bytes = formatted.len();
-                (
-                    format!("Read-Only Payload: [{}] {}", res.broker.label(), res.name),
-                    formatted,
-                    bytes,
-                )
-            }
-            None => (
-                "Read-Only Payload Viewer".to_string(),
-                "No resource selected.".to_string(),
-                0,
-            ),
-        };
-
-        div()
-            .flex()
-            .flex_col()
-            .gap_2()
-            .p_3()
-            .rounded_md()
-            .bg(rgb(BG_SURFACE))
-            .child(
-                div()
-                    .flex()
-                    .flex_row()
-                    .justify_between()
-                    .items_center()
-                    .child(div().text_sm().text_color(rgb(TEXT_PRIMARY)).child(title))
-                    .child(
-                        div()
-                            .id("toggle-redact")
-                            .px_2()
-                            .py_1()
-                            .rounded_sm()
-                            .cursor_pointer()
-                            .bg(rgb(BG_CARD))
-                            .text_xs()
-                            .text_color(rgb(if self.redact_secrets { GREEN } else { AMBER }))
-                            .on_click(cx.listener(|this, _ev, _win, cx| {
-                                this.redact_secrets = !this.redact_secrets;
-                                cx.notify();
-                            }))
-                            .child(if self.redact_secrets {
-                                "PII/Secret Redaction: ON"
-                            } else {
-                                "PII/Secret Redaction: OFF"
-                            }),
-                    ),
-            )
-            .child(
-                div()
-                    .p_3()
                     .rounded_sm()
-                    .bg(rgb(BG_BASE))
+                    .cursor_pointer()
+                    .border_1()
+                    .border_color(rgb(if active {
+                        p.accent_primary
+                    } else {
+                        p.border_hairline
+                    }))
+                    .bg(rgb(if active { p.accent_soft_bg } else { p.bg_card }))
                     .text_xs()
-                    .text_color(rgb(0xD8B4FE))
-                    .child(body),
-            )
-            .child(
-                div()
-                    .text_xs()
-                    .text_color(rgb(TEXT_MUTED))
-                    .child(format!("Read-only snapshot ({byte_len} bytes) - zero mutations permitted")),
-            )
-    }
-}
+                    .text_color(rgb(if active { p.text_primary } else { p.text_muted }))
+                    .on_click(cx.listener(move |this, _ev, _win, cx| {
+                        this.switch_profile(idx);
+                        cx.notify();
+                    }))
+                    .child(format!("{} [{}]", prof.name, prof.environment)),
+            );
+        }
 
-impl Render for VigilWorkspace {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let crit_count = self
-            .snapshot
-            .alerts
-            .iter()
-            .filter(|a| a.severity == AlertSeverity::Critical)
-            .count();
-        let main_view = match self.active_tab {
-            VigilTab::Overview => self.render_resource_list(None, cx).into_any_element(),
-            VigilTab::Kafka => self
-                .render_resource_list(Some(BrokerKind::Kafka), cx)
-                .into_any_element(),
-            VigilTab::Redis => self
-                .render_resource_list(Some(BrokerKind::Redis), cx)
-                .into_any_element(),
-            VigilTab::RabbitMq => self
-                .render_resource_list(Some(BrokerKind::RabbitMq), cx)
-                .into_any_element(),
-            VigilTab::MongoDb => self
-                .render_resource_list(Some(BrokerKind::MongoDb), cx)
-                .into_any_element(),
-            VigilTab::LagAlerts => self.render_alerts_panel().into_any_element(),
-            VigilTab::ChronoTrace => render_chronotrace_panel(&self.chronotrace).into_any_element(),
-        };
+        let themes = [
+            ThemeMode::Light,
+            ThemeMode::Dark,
+            ThemeMode::WarmPaper,
+            ThemeMode::HighContrast,
+        ];
+        let mut theme_pills = div().flex().flex_row().gap_1().items_center();
+        for (idx, mode) in themes.into_iter().enumerate() {
+            let active = self.theme == mode;
+            theme_pills = theme_pills.child(
+                div()
+                    .id(("theme-mode", idx))
+                    .px_2()
+                    .py_1()
+                    .rounded_sm()
+                    .cursor_pointer()
+                    .border_1()
+                    .border_color(rgb(if active {
+                        p.accent_primary
+                    } else {
+                        p.border_hairline
+                    }))
+                    .bg(rgb(if active { p.accent_primary } else { p.bg_card }))
+                    .text_xs()
+                    .text_color(rgb(if active {
+                        p.text_on_accent
+                    } else {
+                        p.text_muted
+                    }))
+                    .on_click(cx.listener(move |this, _ev, _win, cx| {
+                        this.theme = mode;
+                        cx.notify();
+                    }))
+                    .child(mode.label()),
+            );
+        }
 
         div()
             .flex()
-            .flex_col()
-            .size_full()
-            .bg(rgb(BG_BASE))
-            .text_color(rgb(TEXT_PRIMARY))
+            .flex_row()
+            .justify_between()
+            .items_center()
+            .px_4()
+            .py_3()
+            .bg(rgb(p.bg_header))
+            .border_b_1()
+            .border_color(rgb(p.border_hairline))
             .child(
                 div()
                     .flex()
                     .flex_row()
-                    .justify_between()
+                    .gap_3()
                     .items_center()
-                    .px_4()
-                    .py_3()
-                    .bg(rgb(0x161326))
-                    .child(
-                        div()
-                            .text_lg()
-                            .text_color(rgb(TEXT_PRIMARY))
-                            .child("PyCentric Vigil - Distributed Broker Observability"),
-                    )
                     .child(
                         div()
                             .flex()
@@ -385,49 +216,478 @@ impl Render for VigilWorkspace {
                                     .px_2()
                                     .py_1()
                                     .rounded_sm()
-                                    .bg(rgb(if crit_count > 0 { RED } else { GREEN }))
+                                    .bg(rgb(p.accent_deep))
                                     .text_xs()
-                                    .text_color(rgb(0x0B0A10))
-                                    .child(format!("Critical Lag Alerts: {crit_count}")),
+                                    .text_color(rgb(p.text_on_accent))
+                                    .child("VIGIL"),
                             )
                             .child(
                                 div()
-                                    .id("refresh-brokers")
-                                    .px_3()
-                                    .py_1()
-                                    .rounded_md()
-                                    .cursor_pointer()
-                                    .bg(rgb(ACCENT))
-                                    .text_xs()
-                                    .text_color(rgb(TEXT_PRIMARY))
-                                    .on_click(cx.listener(|this, _ev, _win, cx| {
-                                        this.refresh();
-                                        cx.notify();
-                                    }))
-                                    .child("Probe Brokers"),
+                                    .text_base()
+                                    .text_color(rgb(p.text_primary))
+                                    .child("PyCentric Broker & Telemetry Inspector"),
                             ),
-                    ),
+                    )
+                    .child(cluster_pills),
             )
-            .child(self.render_tabs(cx))
             .child(
                 div()
+                    .flex()
+                    .flex_row()
+                    .gap_2()
+                    .items_center()
+                    .child(theme_pills)
+                    .child(
+                        div()
+                            .id("toggle-shortcuts")
+                            .px_2()
+                            .py_1()
+                            .rounded_sm()
+                            .cursor_pointer()
+                            .border_1()
+                            .border_color(rgb(p.border_hairline))
+                            .bg(rgb(if self.show_shortcuts {
+                                p.accent_soft_bg
+                            } else {
+                                p.bg_card
+                            }))
+                            .text_xs()
+                            .text_color(rgb(p.text_primary))
+                            .on_click(cx.listener(|this, _ev, _win, cx| {
+                                this.show_shortcuts = !this.show_shortcuts;
+                                cx.notify();
+                            }))
+                            .child("Shortcuts (?)"),
+                    )
+                    .child(
+                        div()
+                            .id("refresh-brokers")
+                            .px_3()
+                            .py_1()
+                            .rounded_sm()
+                            .cursor_pointer()
+                            .bg(rgb(p.accent_primary))
+                            .text_xs()
+                            .text_color(rgb(p.text_on_accent))
+                            .on_click(cx.listener(|this, _ev, _win, cx| {
+                                this.refresh();
+                                cx.notify();
+                            }))
+                            .child(if self.is_probing {
+                                "Probing..."
+                            } else {
+                                "Probe Brokers"
+                            }),
+                    ),
+            )
+    }
+
+    fn render_tabs(&self, p: &ThemePalette, cx: &mut Context<Self>) -> impl IntoElement {
+        let crit_count = self
+            .snapshot
+            .alerts
+            .iter()
+            .filter(|a| a.severity == AlertSeverity::Critical)
+            .count();
+        let tabs = [
+            (VigilTab::Overview, "Overview".to_string()),
+            (VigilTab::Kafka, "Kafka".to_string()),
+            (VigilTab::Redis, "Redis".to_string()),
+            (VigilTab::RabbitMq, "RabbitMQ".to_string()),
+            (VigilTab::MongoDb, "MongoDB".to_string()),
+            (VigilTab::LagAlerts, format!("Alerts & SLA ({crit_count})")),
+            (VigilTab::ChronoTrace, "ChronoTrace".to_string()),
+            (VigilTab::Settings, "Settings".to_string()),
+        ];
+
+        let mut bar = div()
+            .flex()
+            .flex_row()
+            .gap_2()
+            .px_4()
+            .py_2()
+            .bg(rgb(p.bg_surface))
+            .border_b_1()
+            .border_color(rgb(p.border_hairline));
+        for (idx, (tab, label)) in tabs.into_iter().enumerate() {
+            let active = self.active_tab == tab;
+            bar = bar.child(
+                div()
+                    .id(("nav-tab", idx))
+                    .px_3()
+                    .py_1()
+                    .rounded_sm()
+                    .cursor_pointer()
+                    .border_1()
+                    .border_color(rgb(if active {
+                        p.accent_primary
+                    } else {
+                        p.border_hairline
+                    }))
+                    .bg(rgb(if active { p.accent_primary } else { p.bg_card }))
+                    .text_xs()
+                    .text_color(rgb(if active {
+                        p.text_on_accent
+                    } else {
+                        p.text_secondary
+                    }))
+                    .on_click(cx.listener(move |this, _ev, _win, cx| {
+                        this.active_tab = tab;
+                        cx.notify();
+                    }))
+                    .child(label),
+            );
+        }
+        bar
+    }
+
+    fn render_kpi_strip(&self, p: &ThemePalette) -> impl IntoElement {
+        let online_count = self.snapshot.health.iter().filter(|h| h.online).count();
+        let total_lag: u64 = self
+            .snapshot
+            .resources
+            .iter()
+            .fold(0u64, |acc, r| acc.saturating_add(r.consumer_lag));
+        let crit_count = self
+            .snapshot
+            .alerts
+            .iter()
+            .filter(|a| a.severity == AlertSeverity::Critical)
+            .count();
+        let warn_count = self
+            .snapshot
+            .alerts
+            .iter()
+            .filter(|a| a.severity == AlertSeverity::Warn)
+            .count();
+        let sla_target = self
+            .active_cluster()
+            .map(|c| c.sla_target_pct)
+            .unwrap_or(99.95);
+        let region = self
+            .active_cluster()
+            .map(|c| c.region.as_str())
+            .unwrap_or("local");
+
+        let cards = [
+            (
+                "BROKERS ONLINE",
+                format!("{online_count} / 4"),
+                format!("TCP probe #{} ({region})", self.probe_count),
+                if online_count == 4 {
+                    p.status_ok
+                } else {
+                    p.status_warn
+                },
+            ),
+            (
+                "AGGREGATE CONSUMER LAG",
+                format_tabular_u64(total_lag),
+                format!("{} streams & queues tracked", self.snapshot.resources.len()),
+                if total_lag >= self.thresholds.critical_lag {
+                    p.status_crit
+                } else {
+                    p.status_ok
+                },
+            ),
+            (
+                "ACTIVE LAG ALERTS",
+                format!("{crit_count} CRIT / {warn_count} WARN"),
+                format!(
+                    "Thresholds: {} / {}",
+                    format_tabular_u64(self.thresholds.warn_lag),
+                    format_tabular_u64(self.thresholds.critical_lag)
+                ),
+                if crit_count > 0 {
+                    p.status_crit
+                } else if warn_count > 0 {
+                    p.status_warn
+                } else {
+                    p.status_ok
+                },
+            ),
+            (
+                "CLUSTER SLA TARGET",
+                format!("{sla_target:.2}%"),
+                "Zero-mutation read-only inspection".to_string(),
+                p.accent_primary,
+            ),
+        ];
+
+        let mut row = div().flex().flex_row().gap_3();
+        for (title, value, subtitle, accent) in cards {
+            row = row.child(
+                div()
                     .flex_1()
-                    .p_4()
+                    .p_3()
+                    .rounded_sm()
+                    .bg(rgb(p.bg_surface))
+                    .border_1()
+                    .border_color(rgb(p.border_hairline))
                     .flex()
                     .flex_col()
-                    .gap_3()
-                    .child(self.render_broker_health_grid())
-                    .child(main_view)
-                    .child(self.render_payload_viewer(cx)),
-            )
+                    .gap_1()
+                    .child(div().text_xs().text_color(rgb(p.text_muted)).child(title))
+                    .child(div().text_base().text_color(rgb(accent)).child(value))
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(rgb(p.text_muted))
+                            .child(subtitle),
+                    ),
+            );
+        }
+        row
+    }
+
+    fn render_banners(&self, p: &ThemePalette, cx: &mut Context<Self>) -> impl IntoElement {
+        let mut stack = div().flex().flex_col().gap_2();
+        if self.show_onboarding {
+            stack = stack.child(
+                div()
+                    .px_3()
+                    .py_2()
+                    .rounded_sm()
+                    .bg(rgb(p.accent_soft_bg))
+                    .border_1()
+                    .border_color(rgb(p.accent_primary))
+                    .flex()
+                    .flex_row()
+                    .justify_between()
+                    .items_center()
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(rgb(p.text_primary))
+                            .child("Enterprise Read-Only Mode: Switch clusters in the header, inspect broker lag with zero mutations, and toggle POPIA/GDPR payload redaction."),
+                    )
+                    .child(
+                        div()
+                            .id("dismiss-onboarding")
+                            .px_2()
+                            .py_1()
+                            .rounded_sm()
+                            .cursor_pointer()
+                            .bg(rgb(p.bg_card))
+                            .border_1()
+                            .border_color(rgb(p.border_hairline))
+                            .text_xs()
+                            .text_color(rgb(p.text_primary))
+                            .on_click(cx.listener(|this, _ev, _win, cx| {
+                                this.show_onboarding = false;
+                                cx.notify();
+                            }))
+                            .child("Dismiss"),
+                    ),
+            );
+        }
+
+        let online_count = self.snapshot.health.iter().filter(|h| h.online).count();
+        if online_count == 0 {
+            stack = stack.child(
+                div()
+                    .px_3()
+                    .py_2()
+                    .rounded_sm()
+                    .bg(rgb(p.bg_surface))
+                    .border_1()
+                    .border_color(rgb(p.status_warn))
+                    .flex()
+                    .flex_row()
+                    .justify_between()
+                    .items_center()
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(rgb(p.status_warn))
+                            .child("TCP Probe Notice: 0/4 local broker sockets responded. Set VIGIL_KAFKA_ADDR, VIGIL_REDIS_ADDR, VIGIL_RABBITMQ_ADDR, or VIGIL_MONGO_ADDR and retry."),
+                    )
+                    .child(
+                        div()
+                            .id("retry-probes-banner")
+                            .px_2()
+                            .py_1()
+                            .rounded_sm()
+                            .cursor_pointer()
+                            .bg(rgb(p.bg_card))
+                            .border_1()
+                            .border_color(rgb(p.status_warn))
+                            .text_xs()
+                            .text_color(rgb(p.text_primary))
+                            .on_click(cx.listener(|this, _ev, _win, cx| {
+                                this.refresh();
+                                cx.notify();
+                            }))
+                            .child("Retry Probes"),
+                    ),
+            );
+        }
+        stack
+    }
+
+    fn render_broker_health_grid(&self, p: &ThemePalette) -> impl IntoElement {
+        let mut row = div().flex().flex_row().gap_3();
+        for h in &self.snapshot.health {
+            let status_color = if h.online { p.status_ok } else { p.status_warn };
+            let rtt_label = match h.latency_ms {
+                Some(ms) => format!("{ms} ms RTT"),
+                None => "No TCP reply".to_string(),
+            };
+            row = row.child(
+                div()
+                    .flex_1()
+                    .p_3()
+                    .rounded_sm()
+                    .bg(rgb(p.bg_card))
+                    .border_1()
+                    .border_color(rgb(p.border_hairline))
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .justify_between()
+                            .items_center()
+                            .child(
+                                div()
+                                    .flex()
+                                    .flex_row()
+                                    .gap_2()
+                                    .items_center()
+                                    .child(
+                                        div()
+                                            .text_sm()
+                                            .text_color(rgb(p.text_primary))
+                                            .child(h.kind.label()),
+                                    )
+                                    .child(
+                                        div()
+                                            .px_1()
+                                            .rounded_sm()
+                                            .bg(rgb(p.bg_elevated))
+                                            .text_xs()
+                                            .text_color(rgb(p.text_muted))
+                                            .child(h.protocol.clone()),
+                                    ),
+                            )
+                            .child(
+                                div()
+                                    .px_2()
+                                    .rounded_sm()
+                                    .bg(rgb(status_color))
+                                    .text_xs()
+                                    .text_color(rgb(p.text_on_status))
+                                    .child(if h.online { "UP" } else { "OFFLINE" }),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .flex()
+                            .flex_row()
+                            .justify_between()
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(rgb(p.text_muted))
+                                    .child(h.endpoint.clone()),
+                            )
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(rgb(status_color))
+                                    .child(rtt_label),
+                            ),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(rgb(p.text_secondary))
+                            .child(h.detail.clone()),
+                    ),
+            );
+        }
+        row
+    }
+}
+
+impl Render for VigilWorkspace {
+    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let p = self.theme.palette();
+
+        let main_view = match self.active_tab {
+            VigilTab::Overview => self
+                .render_resource_inspector(None, &p, cx)
+                .into_any_element(),
+            VigilTab::Kafka => self
+                .render_resource_inspector(Some(BrokerKind::Kafka), &p, cx)
+                .into_any_element(),
+            VigilTab::Redis => self
+                .render_resource_inspector(Some(BrokerKind::Redis), &p, cx)
+                .into_any_element(),
+            VigilTab::RabbitMq => self
+                .render_resource_inspector(Some(BrokerKind::RabbitMq), &p, cx)
+                .into_any_element(),
+            VigilTab::MongoDb => self
+                .render_resource_inspector(Some(BrokerKind::MongoDb), &p, cx)
+                .into_any_element(),
+            VigilTab::LagAlerts => self.render_alerts_panel(&p).into_any_element(),
+            VigilTab::ChronoTrace => {
+                render_chronotrace_panel(&self.chronotrace, &p).into_any_element()
+            }
+            VigilTab::Settings => self.render_settings_panel(&p, cx).into_any_element(),
+        };
+
+        let mut content = div()
+            .flex_1()
+            .p_4()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .child(self.render_kpi_strip(&p))
+            .child(self.render_banners(&p, cx))
+            .child(self.render_broker_health_grid(&p));
+
+        if self.show_shortcuts {
+            content = content.child(self.render_shortcuts_overlay(&p, cx));
+        }
+
+        content = content
+            .child(main_view)
+            .child(self.render_payload_viewer(&p, cx));
+
+        div()
+            .flex()
+            .flex_col()
+            .size_full()
+            .bg(rgb(p.bg_base))
+            .text_color(rgb(p.text_primary))
+            .child(self.render_header(&p, cx))
+            .child(self.render_tabs(&p, cx))
+            .child(content)
             .child(
                 div()
                     .px_4()
                     .py_2()
-                    .bg(rgb(BG_SURFACE))
-                    .text_xs()
-                    .text_color(rgb(TEXT_MUTED))
-                    .child(self.status_line.clone()),
+                    .bg(rgb(p.bg_surface))
+                    .border_t_1()
+                    .border_color(rgb(p.border_hairline))
+                    .flex()
+                    .flex_row()
+                    .justify_between()
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(rgb(p.text_muted))
+                            .child(self.status_line.clone()),
+                    )
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(rgb(p.text_muted))
+                            .child(format!("Theme: {} | MIT License", self.theme.label())),
+                    ),
             )
     }
 }

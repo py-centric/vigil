@@ -5,6 +5,7 @@ use crossterm::event::{
     self, Event, KeyCode, KeyEvent, KeyModifiers, MouseButton, MouseEvent, MouseEventKind,
 };
 use ratatui::{backend::Backend, layout::Rect, Terminal};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -94,28 +95,41 @@ pub struct App {
     pub expanded_doc_scroll: usize,
     /// Per-panel collapse flags on the dashboard overview.
     pub dashboard_collapsed: [bool; 7],
+    /// Graceful shutdown signal from SIGINT/SIGTERM handler.
+    pub shutdown: Arc<AtomicBool>,
 }
 
 impl App {
     /// Creates a new [`App`] and spawns all configured infrastructure collector tasks.
-    pub fn new(config: Config) -> Self {
+    pub fn new(config: Config, shutdown: Arc<AtomicBool>) -> Self {
         let app_state = Arc::new(Mutex::new(AppState::default()));
 
         // Start collectors
-        crate::collectors::redis::start_redis_collector(config.redis.clone(), app_state.clone());
+        crate::collectors::redis::start_redis_collector(
+            config.redis.clone(),
+            app_state.clone(),
+            shutdown.clone(),
+        );
         crate::collectors::mongodb::start_mongodb_collector(
             config.mongodb.clone(),
             app_state.clone(),
+            shutdown.clone(),
         );
-        crate::collectors::kafka::start_kafka_collector(config.kafka.clone(), app_state.clone());
+        crate::collectors::kafka::start_kafka_collector(
+            config.kafka.clone(),
+            app_state.clone(),
+            shutdown.clone(),
+        );
         crate::collectors::rabbitmq::start_rabbitmq_collector(
             config.rabbitmq.clone(),
             app_state.clone(),
+            shutdown.clone(),
         );
         crate::collectors::influxdb::start_influxdb_collector(
             config.influxdb.clone(),
             config.influxdb_token.clone(),
             app_state.clone(),
+            shutdown.clone(),
         );
 
         Self {
@@ -134,15 +148,16 @@ impl App {
             wrap_enabled: false,
             expanded_doc_scroll: 0,
             dashboard_collapsed: [false; 7],
+            shutdown,
         }
     }
 
-    /// Runs the Ratatui draw and keyboard/mouse event loop until the user quits.
+    /// Runs the Ratatui draw and keyboard/mouse event loop until the user quits or shutdown signal received.
     pub async fn run<B: Backend>(&mut self, terminal: &mut Terminal<B>) -> Result<()> {
         let tick_rate = Duration::from_millis(100);
         let mut last_tick = Instant::now();
 
-        while self.running {
+        while self.running && !self.shutdown.load(Ordering::SeqCst) {
             terminal.draw(|f| self.draw(f))?;
 
             let timeout = tick_rate.saturating_sub(last_tick.elapsed());

@@ -1,0 +1,70 @@
+1
+00:00:00,000 --> 00:00:03,749
+Welcome to PyCentric Vigil, our
+Fortune-500 standalone GPUI
+
+2
+00:00:03,749 --> 00:00:07,498
+observability and broker inspector.
+
+3
+00:00:07,918 --> 00:00:12,608
+Starting in Obsidian Dark, Vigil
+displays real-time TCP and RESP3
+
+4
+00:00:12,608 --> 00:00:17,298
+health probes across Kafka, Redis,
+RabbitMQ, and MongoDB alongside live
+
+5
+00:00:17,298 --> 00:00:21,988
+consumer lag and read-only payload
+inspection with automatic POPIA and
+
+6
+00:00:21,988 --> 00:00:26,681
+GDPR secret redaction.
+
+7
+00:00:27,101 --> 00:00:30,661
+Operators can switch between
+multi-cluster profiles and Daylight
+
+8
+00:00:30,661 --> 00:00:34,221
+Ivory or High-Contrast AAA themes
+with crisp one-pixel hairlines and
+
+9
+00:00:34,221 --> 00:00:37,782
+tabular telemetry.
+
+10
+00:00:38,202 --> 00:00:41,504
+In the Alerts and Settings panels,
+teams tune warning and critical lag
+
+11
+00:00:41,504 --> 00:00:44,806
+thresholds and bounded TCP probe
+timeouts with immediate SLA
+
+12
+00:00:44,806 --> 00:00:48,108
+recalculation.
+
+13
+00:00:48,528 --> 00:00:53,353
+Finally, the integrated ChronoTrace
+profiler visualizes collapsed-stack
+
+14
+00:00:53,353 --> 00:00:58,178
+FlameGraph frames, CPU and memory
+hotspots, and timeline telemetry,
+
+15
+00:00:58,178 --> 00:01:03,004
+delivering zero-mutation production
+observability out of the box.

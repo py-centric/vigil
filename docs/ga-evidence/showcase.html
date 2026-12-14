@@ -1,0 +1,804 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="obsidian">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>PyCentric Vigil GPUI - Fortune-500 Broker & Telemetry Inspector</title>
+<style>
+  :root, [data-theme="obsidian"] {
+    --bg-base: #0B0F19;
+    --bg-header: #0E1322;
+    --bg-surface: #111827;
+    --bg-card: #161F33;
+    --bg-elevated: #1E293B;
+    --border-hairline: #232D45;
+    --accent-primary: #7C3AED;
+    --accent-deep: #5B21B6;
+    --accent-soft: #241B4B;
+    --text-primary: #F8FAFC;
+    --text-secondary: #CBD5E1;
+    --text-muted: #94A3B8;
+    --text-on-accent: #FFFFFF;
+    --text-on-status: #0B0F19;
+    --code-bg: #070A12;
+    --code-text: #DDD6FE;
+    --status-ok: #22C55E;
+    --status-warn: #F59E0B;
+    --status-crit: #EF4444;
+    --status-info: #38BDF8;
+  }
+  [data-theme="ivory"] {
+    --bg-base: #F8F7FC;
+    --bg-header: #FFFFFF;
+    --bg-surface: #FFFFFF;
+    --bg-card: #F3F1FA;
+    --bg-elevated: #EAE6F6;
+    --border-hairline: #D8D2EC;
+    --accent-primary: #5B21B6;
+    --accent-deep: #4C1D95;
+    --accent-soft: #EDE9FE;
+    --text-primary: #0F172A;
+    --text-secondary: #334155;
+    --text-muted: #475569;
+    --text-on-accent: #FFFFFF;
+    --text-on-status: #FFFFFF;
+    --code-bg: #F1EFF9;
+    --code-text: #4C1D95;
+    --status-ok: #15803D;
+    --status-warn: #B45309;
+    --status-crit: #B91C1C;
+    --status-info: #0369A1;
+  }
+  [data-theme="aaa"] {
+    --bg-base: #000000;
+    --bg-header: #08080F;
+    --bg-surface: #0A0A12;
+    --bg-card: #12121D;
+    --bg-elevated: #1A1A2B;
+    --border-hairline: #A78BFA;
+    --accent-primary: #8B5CF6;
+    --accent-deep: #6D28D9;
+    --accent-soft: #2E1065;
+    --text-primary: #FFFFFF;
+    --text-secondary: #F8FAFC;
+    --text-muted: #E2E8F0;
+    --text-on-accent: #000000;
+    --text-on-status: #000000;
+    --code-bg: #000000;
+    --code-text: #F5D0FE;
+    --status-ok: #4ADE80;
+    --status-warn: #FBBF24;
+    --status-crit: #F87171;
+    --status-info: #7DD3FC;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+    background: var(--bg-base);
+    color: var(--text-primary);
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+    font-size: 13px;
+    line-height: 1.4;
+  }
+  .mono {
+    font-family: ui-monospace, "JetBrains Mono", "Fira Code", SFMono-Regular, Menlo, monospace;
+    font-variant-numeric: tabular-nums;
+  }
+  .tabular { font-variant-numeric: tabular-nums; }
+
+  /* Header */
+  header {
+    background: var(--bg-header);
+    border-bottom: 1px solid var(--border-hairline);
+    padding: 10px 20px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 16px;
+  }
+  .brand-row { display: flex; align-items: center; gap: 12px; }
+  .brand-pill {
+    background: var(--accent-deep);
+    color: var(--text-on-accent);
+    font-weight: 700;
+    font-size: 11px;
+    letter-spacing: 0.08em;
+    padding: 4px 8px;
+    border-radius: 4px;
+  }
+  .brand-title { font-size: 15px; font-weight: 600; color: var(--text-primary); }
+  .pill-group { display: flex; align-items: center; gap: 6px; }
+  .btn {
+    background: var(--bg-card);
+    color: var(--text-muted);
+    border: 1px solid var(--border-hairline);
+    border-radius: 4px;
+    padding: 5px 10px;
+    font-size: 12px;
+    font-weight: 500;
+    cursor: pointer;
+    transition: border-color 0.15s, background 0.15s;
+  }
+  .btn:hover { border-color: var(--accent-primary); color: var(--text-primary); }
+  .btn.active-soft {
+    background: var(--accent-soft);
+    border-color: var(--accent-primary);
+    color: var(--text-primary);
+  }
+  .btn.active-solid {
+    background: var(--accent-primary);
+    border-color: var(--accent-primary);
+    color: var(--text-on-accent);
+    font-weight: 600;
+  }
+  .btn-cta {
+    background: var(--accent-primary);
+    border: 1px solid var(--accent-primary);
+    color: var(--text-on-accent);
+    font-weight: 600;
+    padding: 5px 14px;
+    border-radius: 4px;
+    cursor: pointer;
+    font-size: 12px;
+  }
+
+  /* Nav Bar */
+  nav {
+    background: var(--bg-surface);
+    border-bottom: 1px solid var(--border-hairline);
+    padding: 8px 20px;
+    display: flex;
+    gap: 8px;
+    align-items: center;
+  }
+
+  /* Main Container */
+  main {
+    flex: 1;
+    padding: 14px 20px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    overflow-y: auto;
+  }
+
+  /* KPI Ribbon */
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 12px;
+  }
+  .kpi-card {
+    background: var(--bg-surface);
+    border: 1px solid var(--border-hairline);
+    border-radius: 4px;
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .kpi-label { font-size: 11px; letter-spacing: 0.05em; color: var(--text-muted); font-weight: 600; }
+  .kpi-val { font-size: 20px; font-weight: 700; }
+  .kpi-sub { font-size: 11px; color: var(--text-muted); }
+
+  /* Onboarding Banner */
+  .banner {
+    background: var(--accent-soft);
+    border: 1px solid var(--accent-primary);
+    border-radius: 4px;
+    padding: 8px 14px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-size: 12px;
+  }
+
+  /* Broker Health Matrix */
+  .health-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 12px;
+  }
+  .health-card {
+    background: var(--bg-card);
+    border: 1px solid var(--border-hairline);
+    border-radius: 4px;
+    padding: 12px 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .health-top { display: flex; justify-content: space-between; align-items: center; }
+  .health-name { font-size: 14px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
+  .proto-tag {
+    background: var(--bg-elevated);
+    color: var(--text-muted);
+    font-size: 10px;
+    padding: 2px 6px;
+    border-radius: 3px;
+    font-weight: 600;
+  }
+  .status-badge {
+    font-size: 11px;
+    font-weight: 700;
+    padding: 2px 8px;
+    border-radius: 3px;
+    color: var(--text-on-status);
+  }
+  .bg-ok { background: var(--status-ok); }
+  .bg-warn { background: var(--status-warn); }
+  .bg-crit { background: var(--status-crit); }
+  .text-ok { color: var(--status-ok); }
+  .text-warn { color: var(--status-warn); }
+  .text-crit { color: var(--status-crit); }
+  .text-accent { color: var(--accent-primary); }
+
+  /* Split Workspace */
+  .workspace-split {
+    display: grid;
+    grid-template-columns: 1.55fr 1fr;
+    gap: 12px;
+    flex: 1;
+    min-height: 0;
+  }
+  .panel {
+    background: var(--bg-surface);
+    border: 1px solid var(--border-hairline);
+    border-radius: 4px;
+    padding: 14px;
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-height: 0;
+  }
+  .panel-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+  }
+  .panel-title { font-size: 14px; font-weight: 600; }
+
+  /* Resource Rows */
+  .resource-list { display: flex; flex-direction: column; gap: 8px; overflow-y: auto; }
+  .res-row {
+    background: var(--bg-card);
+    border: 1px solid var(--border-hairline);
+    border-radius: 4px;
+    padding: 10px 12px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    cursor: pointer;
+  }
+  .res-row.selected {
+    background: var(--accent-soft);
+    border-color: var(--accent-primary);
+  }
+  .res-title { display: flex; align-items: center; gap: 8px; font-weight: 600; font-size: 13px; }
+  .broker-tag {
+    background: var(--bg-elevated);
+    color: var(--accent-primary);
+    font-size: 11px;
+    padding: 2px 6px;
+    border-radius: 3px;
+    font-weight: 600;
+  }
+  .res-meta { font-size: 11px; color: var(--text-muted); margin-top: 3px; }
+  .lag-pill {
+    padding: 4px 10px;
+    border-radius: 4px;
+    background: var(--bg-surface);
+    border: 1px solid var(--border-hairline);
+    font-size: 12px;
+    font-weight: 600;
+  }
+
+  /* Payload Viewer */
+  pre.payload-box {
+    background: var(--code-bg);
+    border: 1px solid var(--border-hairline);
+    border-radius: 4px;
+    padding: 14px;
+    color: var(--code-text);
+    font-size: 12px;
+    line-height: 1.55;
+    overflow: auto;
+    flex: 1;
+  }
+
+  /* ChronoTrace */
+  .flame-row {
+    background: var(--bg-base);
+    border: 1px solid var(--border-hairline);
+    border-radius: 4px;
+    padding: 6px 10px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+  }
+  .flame-bar {
+    padding: 4px 10px;
+    border-radius: 3px;
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--text-on-status);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .timeline-grid {
+    display: grid;
+    grid-template-columns: repeat(6, 1fr);
+    gap: 8px;
+  }
+  .tl-card {
+    background: var(--bg-card);
+    border: 1px solid var(--border-hairline);
+    border-radius: 4px;
+    padding: 8px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 11px;
+  }
+
+  /* Shortcuts Overlay */
+  .shortcuts-panel {
+    background: var(--bg-surface);
+    border: 1px solid var(--accent-primary);
+    border-radius: 4px;
+    padding: 12px 14px;
+    display: none;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .shortcuts-panel.open { display: flex; }
+  .shortcuts-grid {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 8px;
+  }
+  .shortcut-item {
+    background: var(--bg-card);
+    border: 1px solid var(--border-hairline);
+    border-radius: 4px;
+    padding: 7px 10px;
+    display: flex;
+    justify-content: space-between;
+    font-size: 12px;
+  }
+
+  /* Footer */
+  footer {
+    background: var(--bg-surface);
+    border-top: 1px solid var(--border-hairline);
+    padding: 7px 20px;
+    display: flex;
+    justify-content: space-between;
+    font-size: 11px;
+    color: var(--text-muted);
+  }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+  <header>
+    <div class="brand-row">
+      <span class="brand-pill">VIGIL</span>
+      <span class="brand-title">PyCentric Broker & Telemetry Inspector</span>
+      <div class="pill-group" id="cluster-pills">
+        <button class="btn active-soft" data-cluster="0" onclick="selectCluster(0)">prod-za-jhb-01 [PROD]</button>
+        <button class="btn" data-cluster="1" onclick="selectCluster(1)">staging-eu-west-02 [STAGING]</button>
+        <button class="btn" data-cluster="2" onclick="selectCluster(2)">dr-za-cpt-01 [DR]</button>
+      </div>
+    </div>
+    <div class="pill-group">
+      <button class="btn active-solid" data-theme-btn="obsidian" onclick="setTheme('obsidian')">Obsidian</button>
+      <button class="btn" data-theme-btn="ivory" onclick="setTheme('ivory')">Ivory</button>
+      <button class="btn" data-theme-btn="aaa" onclick="setTheme('aaa')">AAA</button>
+      <button class="btn" id="btn-shortcuts" onclick="toggleShortcuts()">Shortcuts (?)</button>
+      <button class="btn-cta" id="btn-probe" onclick="probeBrokers()">Probe Brokers</button>
+    </div>
+  </header>
+
+  <nav id="nav-tabs">
+    <button class="btn active-solid" data-tab="overview" onclick="setTab('overview')">Overview</button>
+    <button class="btn" data-tab="kafka" onclick="setTab('kafka')">Kafka</button>
+    <button class="btn" data-tab="redis" onclick="setTab('redis')">Redis</button>
+    <button class="btn" data-tab="rabbitmq" onclick="setTab('rabbitmq')">RabbitMQ</button>
+    <button class="btn" data-tab="mongodb" onclick="setTab('mongodb')">MongoDB</button>
+    <button class="btn" data-tab="alerts" id="tab-alerts" onclick="setTab('alerts')">Alerts & SLA (1)</button>
+    <button class="btn" data-tab="chronotrace" onclick="setTab('chronotrace')">ChronoTrace</button>
+    <button class="btn" data-tab="settings" onclick="setTab('settings')">Settings</button>
+  </nav>
+
+  <main>
+    <!-- KPI Ribbon -->
+    <section class="kpi-grid">
+      <div class="kpi-card">
+        <span class="kpi-label">BROKERS ONLINE</span>
+        <span class="kpi-val mono text-ok" id="kpi-online">4 / 4</span>
+        <span class="kpi-sub" id="kpi-region">TCP probe #1 (af-south-1 JHB)</span>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">AGGREGATE CONSUMER LAG</span>
+        <span class="kpi-val mono text-crit" id="kpi-lag">2,009</span>
+        <span class="kpi-sub">8 streams & queues tracked</span>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">ACTIVE LAG ALERTS</span>
+        <span class="kpi-val mono text-crit" id="kpi-alerts">1 CRIT / 2 WARN</span>
+        <span class="kpi-sub" id="kpi-thresh">Thresholds: 100 / 1,000</span>
+      </div>
+      <div class="kpi-card">
+        <span class="kpi-label">CLUSTER SLA TARGET</span>
+        <span class="kpi-val mono text-accent" id="kpi-sla">99.95%</span>
+        <span class="kpi-sub">Zero-mutation read-only inspection</span>
+      </div>
+    </section>
+
+    <!-- Onboarding Banner -->
+    <section class="banner" id="onboarding-banner">
+      <span>Enterprise Read-Only Mode: Switch clusters in the header, inspect broker lag with zero mutations, and toggle POPIA/GDPR payload redaction.</span>
+      <button class="btn" onclick="document.getElementById('onboarding-banner').classList.add('hidden')">Dismiss</button>
+    </section>
+
+    <!-- Shortcuts Overlay -->
+    <section class="shortcuts-panel" id="shortcuts-panel">
+      <div class="panel-header">
+        <span class="panel-title">Operator Shortcuts & Quick Reference</span>
+        <button class="btn" onclick="toggleShortcuts()">Close</button>
+      </div>
+      <div class="shortcuts-grid">
+        <div class="shortcut-item"><span class="text-accent mono">Click Cluster Pill</span><span>Switch active broker cluster profile (PROD / STAGING / DR)</span></div>
+        <div class="shortcut-item"><span class="text-accent mono">Click Theme Pill</span><span>Switch Obsidian Dark / Daylight Ivory / High-Contrast AAA</span></div>
+        <div class="shortcut-item"><span class="text-accent mono">Click Probe Brokers</span><span>Run bounded TCP/RESP3 health probes across all 4 brokers</span></div>
+        <div class="shortcut-item"><span class="text-accent mono">Click Severity / Sort</span><span>Filter resources by Warn+/Critical or sort by Lag/Name</span></div>
+        <div class="shortcut-item"><span class="text-accent mono">Redaction Toggle</span><span>Enable/disable POPIA & GDPR secret field redaction</span></div>
+        <div class="shortcut-item"><span class="text-accent mono">Settings Tab</span><span>Adjust Warn/Critical lag thresholds and TCP probe timeouts</span></div>
+      </div>
+    </section>
+
+    <!-- TCP Probe & Health Matrix -->
+    <section class="health-grid" id="health-grid"></section>
+
+    <!-- Main Workspace Split -->
+    <section class="workspace-split">
+      <!-- Primary Left Panel -->
+      <div class="panel" id="primary-panel"></div>
+
+      <!-- Read-Only Payload Viewer -->
+      <div class="panel">
+        <div class="panel-header">
+          <span class="panel-title" id="payload-title">Read-Only Payload: [Kafka] payments.settlement.v1</span>
+          <button class="btn" id="btn-redact" style="border-color: var(--status-ok); color: var(--status-ok);" onclick="toggleRedact()">POPIA/GDPR Redaction: ON</button>
+        </div>
+        <pre class="payload-box mono" id="payload-body"></pre>
+        <div style="font-size:11px; color:var(--text-muted);" id="payload-footer">Read-only snapshot (124 bytes) | Zero broker mutations permitted</div>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <span id="status-line">Profile: prod-za-jhb-01 (af-south-1 JHB) | Probe #1 complete | 4/4 brokers online | Timeout: 250 ms</span>
+    <span id="theme-footer">Theme: Obsidian | MIT License</span>
+  </footer>
+
+<script>
+  const CLUSTERS = [
+    {
+      name: "prod-za-jhb-01", env: "PROD", region: "af-south-1 JHB", sla: "99.95%",
+      brokers: [
+        { kind: "Kafka", proto: "TCP/Binary", endpoint: "127.0.0.1:9092", online: true, rtt: 4, detail: "Broker reachable (4 ms RTT)" },
+        { kind: "Redis", proto: "RESP3 PING", endpoint: "127.0.0.1:6379", online: true, rtt: 1, detail: "PING -> +PONG (1 ms RTT)" },
+        { kind: "RabbitMQ", proto: "AMQP/Mgmt", endpoint: "127.0.0.1:15672", online: true, rtt: 3, detail: "Mgmt API reachable (3 ms RTT)" },
+        { kind: "MongoDB", proto: "Wire/TCP", endpoint: "127.0.0.1:27017", online: true, rtt: 2, detail: "Mongod reachable (2 ms RTT)" }
+      ]
+    },
+    {
+      name: "staging-eu-west-02", env: "STAGING", region: "eu-west-1 DUB", sla: "99.50%",
+      brokers: [
+        { kind: "Kafka", proto: "TCP/Binary", endpoint: "127.0.0.1:19092", online: true, rtt: 14, detail: "Broker reachable (14 ms RTT)" },
+        { kind: "Redis", proto: "RESP3 PING", endpoint: "127.0.0.1:16379", online: true, rtt: 6, detail: "PING -> +PONG (6 ms RTT)" },
+        { kind: "RabbitMQ", proto: "AMQP/Mgmt", endpoint: "127.0.0.1:25672", online: false, rtt: null, detail: "Unreachable (127.0.0.1:25672)" },
+        { kind: "MongoDB", proto: "Wire/TCP", endpoint: "127.0.0.1:37017", online: true, rtt: 9, detail: "Mongod reachable (9 ms RTT)" }
+      ]
+    },
+    {
+      name: "dr-za-cpt-01", env: "DR", region: "af-south-2 CPT", sla: "99.90%",
+      brokers: [
+        { kind: "Kafka", proto: "TCP/Binary", endpoint: "127.0.0.1:29092", online: true, rtt: 18, detail: "Broker reachable (18 ms RTT)" },
+        { kind: "Redis", proto: "RESP3 PING", endpoint: "127.0.0.1:26379", online: true, rtt: 11, detail: "PING -> +PONG (11 ms RTT)" },
+        { kind: "RabbitMQ", proto: "AMQP/Mgmt", endpoint: "127.0.0.1:35672", online: true, rtt: 15, detail: "Mgmt API reachable (15 ms RTT)" },
+        { kind: "MongoDB", proto: "Wire/TCP", endpoint: "127.0.0.1:47017", online: true, rtt: 12, detail: "Mongod reachable (12 ms RTT)" }
+      ]
+    }
+  ];
+
+  const RESOURCES = [
+    { broker: "Kafka", name: "payments.settlement.v1", group: "cg-settlement-ledger", parts: 12, tps: 4820, lag: 1420,
+      payload: { event: "settlement.posted", amount_cents: 125000, currency: "ZAR", token: "tok_live_9821a7c" } },
+    { broker: "Kafka", name: "audit.events.immutable", group: "cg-compliance-sink", parts: 6, tps: 1940, lag: 12,
+      payload: { event: "policy.verified", actor: "cordon-daemon", result: "allow" } },
+    { broker: "Redis", name: "stream:telemetry:ingest", group: "cg-metrics-rollup", parts: 48, tps: 12450, lag: 240,
+      payload: { stream_id: "1733600001-0", host: "edge-za-01", cpu_pct: 42 } },
+    { broker: "Redis", name: "db0:session:cache", group: "cg-auth-edge", parts: 128, tps: 8310, lag: 0,
+      payload: { session_id: "sess_991", ttl_sec: 900, password: "hidden_value" } },
+    { broker: "RabbitMQ", name: "jobs.pdf.render.dlq", group: "wk-docgen-retry", parts: 2, tps: 145, lag: 315,
+      payload: { job_id: "pdf-442", retries: 3, reason: "timeout", api_key: "sk_prod_4410" } },
+    { broker: "RabbitMQ", name: "notifications.sms.outbound", group: "wk-sms-dispatch", parts: 4, tps: 610, lag: 4,
+      payload: { template: "otp_verify", carrier: "za-vodacom", status: "queued" } },
+    { broker: "MongoDB", name: "pycentric.audit_receipts", group: "oplog-archiver", parts: 14, tps: 890, lag: 0,
+      payload: { _id: "6754a1f0", schema: "v1", verified: true, bytes: 512 } },
+    { broker: "MongoDB", name: "pycentric.webhook_deliveries", group: "oplog-webhook-sync", parts: 8, tps: 420, lag: 18,
+      payload: { _id: "6754a1f9", http_status: 200, latency_ms: 41 } }
+  ];
+
+  const FLAME_FRAMES = [
+    { depth: 0, name: "vigil::engine::poll_cycle", total_pct: 94.1, total_us: 9880, self_pct: 0.0, self_us: 0, tier: "crit" },
+    { depth: 1, name: "kafka::fetch_batch", total_pct: 57.6, total_us: 6050, self_pct: 0.0, self_us: 0, tier: "crit" },
+    { depth: 2, name: "kafka::decode_record_batch", total_pct: 40.0, total_us: 4200, self_pct: 40.0, self_us: 4200, tier: "crit", alloc: "512.0 KiB" },
+    { depth: 2, name: "zstd::decompress_frame", total_pct: 17.6, total_us: 1850, self_pct: 17.6, self_us: 1850, tier: "warn", alloc: "384.0 KiB" },
+    { depth: 2, name: "resp3::parse_bulk_string", total_pct: 15.2, total_us: 1600, self_pct: 15.2, self_us: 1600, tier: "warn", alloc: "128.0 KiB" },
+    { depth: 2, name: "amqp::decode_delivery", total_pct: 11.9, total_us: 1250, self_pct: 11.9, self_us: 1250, tier: "ok", alloc: "96.0 KiB" }
+  ];
+
+  const TIMELINE = [
+    { bucket: "T-25s", cpu: 1820, alloc: "208.0 KiB", fn: "kafka::decode_record_batch", cls: "text-warn" },
+    { bucket: "T-20s", cpu: 2140, alloc: "256.0 KiB", fn: "zstd::decompress_frame", cls: "text-crit" },
+    { bucket: "T-15s", cpu: 1690, alloc: "176.0 KiB", fn: "resp3::parse_bulk_string", cls: "text-warn" },
+    { bucket: "T-10s", cpu: 2610, alloc: "384.0 KiB", fn: "kafka::decode_record_batch", cls: "text-crit" },
+    { bucket: "T-05s", cpu: 1310, alloc: "192.0 KiB", fn: "amqp::decode_delivery", cls: "text-ok" },
+    { bucket: "Now", cpu: 930, alloc: "128.0 KiB", fn: "gpui::layout_flexbox", cls: "text-ok" }
+  ];
+
+  let state = {
+    clusterIdx: 0,
+    theme: "obsidian",
+    tab: "overview",
+    severity: "all",
+    sort: "lag",
+    selectedIdx: 0,
+    redact: true,
+    warnLag: 100,
+    critLag: 1000,
+    timeoutMs: 250,
+    probeCount: 1
+  };
+
+  function fmt(n) { return n.toLocaleString("en-US"); }
+
+  function setTheme(t) {
+    state.theme = t;
+    document.documentElement.setAttribute("data-theme", t);
+    document.querySelectorAll("[data-theme-btn]").forEach(b => {
+      b.classList.toggle("active-solid", b.getAttribute("data-theme-btn") === t);
+    });
+    const label = t === "obsidian" ? "Obsidian" : t === "ivory" ? "Ivory" : "AAA";
+    document.getElementById("theme-footer").textContent = `Theme: ${label} | MIT License`;
+  }
+
+  function selectCluster(idx) {
+    state.clusterIdx = idx;
+    state.probeCount += 1;
+    document.querySelectorAll("[data-cluster]").forEach(b => {
+      b.classList.toggle("active-soft", Number(b.getAttribute("data-cluster")) === idx);
+    });
+    renderAll();
+  }
+
+  function setTab(tab) {
+    state.tab = tab;
+    document.querySelectorAll("[data-tab]").forEach(b => {
+      b.classList.toggle("active-solid", b.getAttribute("data-tab") === tab);
+    });
+    renderPrimary();
+  }
+
+  function toggleShortcuts() {
+    document.getElementById("shortcuts-panel").classList.toggle("open");
+  }
+
+  function toggleRedact() {
+    state.redact = !state.redact;
+    renderPayload();
+  }
+
+  function probeBrokers() {
+    state.probeCount += 1;
+    renderAll();
+  }
+
+  function setThresholds(warn, crit, timeout) {
+    state.warnLag = warn;
+    state.critLag = crit;
+    state.timeoutMs = timeout;
+    renderAll();
+  }
+
+  function renderHealth() {
+    const cluster = CLUSTERS[state.clusterIdx];
+    const online = cluster.brokers.filter(b => b.online).length;
+    document.getElementById("kpi-online").textContent = `${online} / 4`;
+    document.getElementById("kpi-online").className = `kpi-val mono ${online === 4 ? "text-ok" : "text-warn"}`;
+    document.getElementById("kpi-region").textContent = `TCP probe #${state.probeCount} (${cluster.region})`;
+    document.getElementById("kpi-sla").textContent = cluster.sla;
+
+    const critCount = RESOURCES.filter(r => r.lag >= state.critLag).length;
+    const warnCount = RESOURCES.filter(r => r.lag >= state.warnLag && r.lag < state.critLag).length;
+    document.getElementById("kpi-alerts").textContent = `${critCount} CRIT / ${warnCount} WARN`;
+    document.getElementById("kpi-thresh").textContent = `Thresholds: ${fmt(state.warnLag)} / ${fmt(state.critLag)}`;
+    document.getElementById("tab-alerts").textContent = `Alerts & SLA (${critCount})`;
+    document.getElementById("status-line").textContent =
+      `Profile: ${cluster.name} (${cluster.region}) | Probe #${state.probeCount} complete | ${online}/4 brokers online | Timeout: ${state.timeoutMs} ms`;
+
+    document.getElementById("health-grid").innerHTML = cluster.brokers.map(b => `
+      <div class="health-card">
+        <div class="health-top">
+          <div class="health-name">${b.kind} <span class="proto-tag">${b.proto}</span></div>
+          <span class="status-badge ${b.online ? "bg-ok" : "bg-warn"}">${b.online ? "UP" : "OFFLINE"}</span>
+        </div>
+        <div style="display:flex;justify-content:space-between;font-size:12px;">
+          <span class="mono" style="color:var(--text-muted);">${b.endpoint}</span>
+          <span class="mono ${b.online ? "text-ok" : "text-warn"}">${b.rtt !== null ? b.rtt + " ms RTT" : "No TCP reply"}</span>
+        </div>
+        <div style="font-size:11px;color:var(--text-secondary);">${b.detail}</div>
+      </div>
+    `).join("");
+  }
+
+  function renderPrimary() {
+    const el = document.getElementById("primary-panel");
+    if (state.tab === "alerts") {
+      const rows = RESOURCES.map(r => {
+        const sev = r.lag >= state.critLag ? "CRITICAL" : r.lag >= state.warnLag ? "WARN" : "OK";
+        const cls = sev === "CRITICAL" ? "bg-crit" : sev === "WARN" ? "bg-warn" : "bg-ok";
+        const thr = sev === "CRITICAL" ? state.critLag : state.warnLag;
+        return `
+          <div class="res-row">
+            <div>
+              <div class="res-title">${sev === "CRITICAL" ? "CRITICAL lag" : sev === "WARN" ? "Elevated lag" : "Healthy lag"} ${fmt(r.lag)} on ${r.name} (${r.broker})</div>
+              <div class="res-meta mono">broker: ${r.broker} | group: ${r.group} | lag: ${fmt(r.lag)} | threshold: ${fmt(thr)}</div>
+            </div>
+            <span class="status-badge ${cls}">${sev}</span>
+          </div>`;
+      }).join("");
+      el.innerHTML = `<div class="panel-header"><span class="panel-title">Lag Alerts & SLA Threshold Evaluations</span></div><div class="resource-list">${rows}</div>`;
+      return;
+    }
+
+    if (state.tab === "chronotrace") {
+      const framesHtml = FLAME_FRAMES.map(f => {
+        const bg = f.tier === "crit" ? "var(--status-crit)" : f.tier === "warn" ? "var(--status-warn)" : "var(--status-ok)";
+        const w = Math.max(120, Math.round(f.total_pct * 4.4));
+        return `
+          <div class="flame-row">
+            <div class="flame-bar mono" style="width:${w}px;background:${bg};">d${f.depth} ${f.name}</div>
+            <div class="mono" style="font-size:11px;color:var(--text-muted);">total ${f.total_pct.toFixed(1)}% (${fmt(f.total_us)} us) | self ${f.self_pct.toFixed(1)}% (${fmt(f.self_us)} us)</div>
+          </div>`;
+      }).join("");
+      const tlHtml = TIMELINE.map(t => `
+        <div class="tl-card">
+          <div style="display:flex;justify-content:space-between;"><strong class="mono">${t.bucket}</strong><span class="mono ${t.cls}">${fmt(t.cpu)} us</span></div>
+          <div class="mono" style="color:var(--text-muted);">${t.alloc}</div>
+          <div class="mono" style="color:var(--code-text);overflow:hidden;text-overflow:ellipsis;">${t.fn}</div>
+        </div>`).join("");
+      el.innerHTML = `
+        <div class="panel-header">
+          <span class="panel-title">ChronoTrace Profiler - FlameGraph, Hotspots & Timeline Telemetry</span>
+          <span class="mono" style="font-size:11px;color:var(--text-muted);">total CPU: 10,500 us | alloc: 1,344.0 KiB | 6 frames</span>
+        </div>
+        <div style="font-size:11px;color:var(--text-muted);">FlameGraph Frames (collapsed-stack .folded aggregation)</div>
+        <div class="resource-list">${framesHtml}</div>
+        <div style="font-size:11px;color:var(--text-muted);margin-top:4px;">Timeline Telemetry Strip</div>
+        <div class="timeline-grid">${tlHtml}</div>`;
+      return;
+    }
+
+    if (state.tab === "settings") {
+      const mkBtns = (vals, cur, fn, unit) => vals.map(v =>
+        `<button class="btn ${cur === v ? "active-soft" : ""}" onclick="${fn}(${v})">${fmt(v)} ${unit}</button>`
+      ).join("");
+      el.innerHTML = `
+        <div class="panel-header"><span class="panel-title">Alerting Thresholds & TCP Probe Configuration</span></div>
+        <div style="display:flex;flex-direction:column;gap:14px;">
+          <div>
+            <div style="font-size:12px;color:var(--text-muted);margin-bottom:6px;">Warning Lag Threshold (triggers WARN severity)</div>
+            <div class="pill-group">${mkBtns([50, 100, 250, 500], state.warnLag, "setWarn", "msgs")}</div>
+          </div>
+          <div>
+            <div style="font-size:12px;color:var(--text-muted);margin-bottom:6px;">Critical Lag Threshold (triggers CRITICAL severity)</div>
+            <div class="pill-group">${mkBtns([500, 1000, 2000, 5000], state.critLag, "setCrit", "msgs")}</div>
+          </div>
+          <div>
+            <div style="font-size:12px;color:var(--text-muted);margin-bottom:6px;">Bounded TCP Probe Timeout</div>
+            <div class="pill-group">${mkBtns([150, 250, 500], state.timeoutMs, "setTimeoutMs", "ms")}</div>
+          </div>
+        </div>`;
+      return;
+    }
+
+    const brokerMap = { kafka: "Kafka", redis: "Redis", rabbitmq: "RabbitMQ", mongodb: "MongoDB" };
+    const brokerFilter = brokerMap[state.tab] || null;
+    let items = RESOURCES.map((r, i) => ({ ...r, idx: i })).filter(r => {
+      if (brokerFilter && r.broker !== brokerFilter) return false;
+      if (state.severity === "warn") return r.lag >= state.warnLag;
+      if (state.severity === "crit") return r.lag >= state.critLag;
+      return true;
+    });
+    items.sort((a, b) => state.sort === "lag" ? b.lag - a.lag : state.sort === "name" ? a.name.localeCompare(b.name) : b.parts - a.parts);
+
+    const rowsHtml = items.length === 0 ? `
+      <div class="res-row">
+        <div>
+          <div class="res-title">No streams or queues match the active filter.</div>
+          <div class="res-meta">Reset severity filters or switch broker tabs to inspect all resources.</div>
+        </div>
+        <button class="btn-cta" onclick="state.severity='all';renderPrimary();">Reset Filters</button>
+      </div>` : items.map(r => {
+      const lagColor = r.lag >= state.critLag ? "var(--status-crit)" : r.lag >= state.warnLag ? "var(--status-warn)" : "var(--status-ok)";
+      return `
+        <div class="res-row ${state.selectedIdx === r.idx ? "selected" : ""}" onclick="state.selectedIdx=${r.idx};renderPrimary();renderPayload();">
+          <div>
+            <div class="res-title"><span class="broker-tag">${r.broker}</span> ${r.name}</div>
+            <div class="res-meta mono">group: ${r.group} | partitions/keys: ${r.parts} | throughput: ${fmt(r.tps)} msg/s</div>
+          </div>
+          <span class="lag-pill mono" style="border-color:${lagColor};color:${lagColor};">lag: ${fmt(r.lag)}</span>
+        </div>`;
+    }).join("");
+
+    el.innerHTML = `
+      <div class="panel-header">
+        <span class="panel-title">Live Queue, Topic & Stream Inspector</span>
+        <div class="pill-group">
+          <button class="btn ${state.severity==='all'?'active-soft':''}" onclick="state.severity='all';renderPrimary();">All</button>
+          <button class="btn ${state.severity==='warn'?'active-soft':''}" onclick="state.severity='warn';renderPrimary();">Warn+</button>
+          <button class="btn ${state.severity==='crit'?'active-soft':''}" onclick="state.severity='crit';renderPrimary();">Critical</button>
+          <button class="btn ${state.sort==='lag'?'active-soft':''}" onclick="state.sort='lag';renderPrimary();">Lag Desc</button>
+          <button class="btn ${state.sort==='name'?'active-soft':''}" onclick="state.sort='name';renderPrimary();">Name A-Z</button>
+        </div>
+      </div>
+      <div class="resource-list">${rowsHtml}</div>`;
+  }
+
+  function setWarn(v) { setThresholds(v, Math.max(state.critLag, v + 100), state.timeoutMs); }
+  function setCrit(v) { setThresholds(Math.min(state.warnLag, v - 50), v, state.timeoutMs); }
+  function setTimeoutMs(v) { setThresholds(state.warnLag, state.critLag, v); }
+
+  function renderPayload() {
+    const res = RESOURCES[state.selectedIdx] || RESOURCES[0];
+    document.getElementById("payload-title").textContent = `Read-Only Payload: [${res.broker}] ${res.name}`;
+    const btn = document.getElementById("btn-redact");
+    btn.textContent = state.redact ? "POPIA/GDPR Redaction: ON" : "POPIA/GDPR Redaction: OFF";
+    btn.style.borderColor = state.redact ? "var(--status-ok)" : "var(--status-warn)";
+    btn.style.color = state.redact ? "var(--status-ok)" : "var(--status-warn)";
+
+    const clone = JSON.parse(JSON.stringify(res.payload));
+    if (state.redact) {
+      for (const k of Object.keys(clone)) {
+        const l = k.toLowerCase();
+        if (l.includes("token") || l.includes("password") || l.includes("api_key") || l.includes("secret")) {
+          clone[k] = "[REDACTED]";
+        }
+      }
+    }
+    const text = JSON.stringify(clone, null, 2);
+    document.getElementById("payload-body").textContent = text;
+    document.getElementById("payload-footer").textContent = `Read-only snapshot (${text.length} bytes) | Zero broker mutations permitted`;
+  }
+
+  function renderAll() {
+    renderHealth();
+    renderPrimary();
+    renderPayload();
+  }
+  renderAll();
+</script>
+</body>
+</html>

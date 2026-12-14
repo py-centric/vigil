@@ -1,0 +1,8 @@
+[http://127.0.0.1:18096/health] PASS ✓ (0.00s)
+[http://127.0.0.1:18096/showcase.html] PASS ✓ (0.00s)
+[http://127.0.0.1:18096/api/brokers] PASS ✓ (0.04s)
+[PASS] http://127.0.0.1:18096/health (status=Some(200))
+[PASS] http://127.0.0.1:18096/showcase.html (status=Some(200))
+[PASS] http://127.0.0.1:18096/api/brokers (status=Some(200))
+
+=== PASSED === 3 passed, 0 failed in 0.04s

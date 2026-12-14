@@ -1,0 +1,27 @@
+# Test: PyCentric Vigil GA End-to-End Enterprise Suite
+# Run: TEA_ALLOW_LOOPBACK=true tea run --parser local --no-cache tests/ga_e2e.tea
+
+## Step 1: Health Endpoint Probe
+GET http://127.0.0.1:18096/health
+---
+Assert status is 200
+Assert response contains "ok"
+Assert response contains "vigil-gpui"
+
+## Step 2: Interactive GPUI Showcase HTML Verification
+GET http://127.0.0.1:18096/showcase.html
+---
+Assert status is 200
+Assert response contains "PyCentric Broker & Telemetry Inspector"
+Assert response contains "prod-za-jhb-01"
+Assert response contains "ChronoTrace"
+Assert response contains "POPIA/GDPR Redaction"
+
+## Step 3: Broker Inventory API Verification
+GET http://127.0.0.1:18096/api/brokers
+---
+Assert status is 200
+Assert response contains "Kafka"
+Assert response contains "Redis"
+Assert response contains "RabbitMQ"
+Assert response contains "MongoDB"

@@ -1,12 +1,17 @@
 use crate::collectors::state::AppState;
 use rskafka::client::{partition::OffsetAt, ClientBuilder};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 /// Spawns a background Tokio task polling Kafka topics and recent messages into `state`.
-pub fn start_kafka_collector(uri: String, state: Arc<Mutex<AppState>>) {
+pub fn start_kafka_collector(uri: String, state: Arc<Mutex<AppState>>, shutdown: Arc<AtomicBool>) {
     tokio::spawn(async move {
         loop {
+            if shutdown.load(Ordering::SeqCst) {
+                tracing::info!("Kafka collector shutting down gracefully");
+                break;
+            }
             match fetch_all(&uri, &state).await {
                 Ok(_) => {
                     if let Ok(mut s) = state.lock() {
@@ -27,7 +32,14 @@ pub fn start_kafka_collector(uri: String, state: Arc<Mutex<AppState>>) {
                     }
                 }
             }
-            tokio::time::sleep(Duration::from_secs(5)).await;
+            tokio::select! {
+                _ = tokio::time::sleep(Duration::from_secs(5)) => {}
+                _ = async {
+                    while !shutdown.load(Ordering::SeqCst) {
+                        tokio::time::sleep(Duration::from_millis(100)).await;
+                    }
+                } => break,
+            }
         }
     });
 }
@@ -40,7 +52,9 @@ async fn fetch_all(brokers: &str, state: &Arc<Mutex<AppState>>) -> anyhow::Resul
         .map_err(|_| anyhow::anyhow!("Timeout building kafka client"))??;
 
     tracing::debug!("Kafka: listing topics...");
-    let topics = client.list_topics().await?;
+    let topics = tokio::time::timeout(Duration::from_secs(5), client.list_topics())
+        .await
+        .map_err(|_| anyhow::anyhow!("Timeout listing topics"))??;
     let mut topic_names = vec![];
     for topic in &topics {
         if !topic.name.starts_with("__") {
@@ -55,17 +69,29 @@ async fn fetch_all(brokers: &str, state: &Arc<Mutex<AppState>>) -> anyhow::Resul
 
     for topic_name in topic_names.into_iter().take(5) {
         use rskafka::client::partition::UnknownTopicHandling;
-        if let Ok(partition_client) = client
-            .partition_client(&topic_name, 0, UnknownTopicHandling::Retry)
+        let partition_client = tokio::time::timeout(
+            Duration::from_secs(5),
+            client.partition_client(&topic_name, 0, UnknownTopicHandling::Retry),
+        )
+        .await
+        .map_err(|_| anyhow::anyhow!("Timeout creating partition client"))?;
+        if let Ok(partition_client) = partition_client {
+            let watermark = tokio::time::timeout(
+                Duration::from_secs(5),
+                partition_client.get_offset(OffsetAt::Latest),
+            )
             .await
-        {
-            if let Ok(watermark) = partition_client.get_offset(OffsetAt::Latest).await {
+            .map_err(|_| anyhow::anyhow!("Timeout getting watermark"))?;
+            if let Ok(watermark) = watermark {
                 if watermark > 0 {
                     let start = if watermark > 10 { watermark - 10 } else { 0 };
-                    if let Ok(records) = partition_client
-                        .fetch_records(start, 1..100000, 10_000)
-                        .await
-                    {
+                    let records = tokio::time::timeout(
+                        Duration::from_secs(5),
+                        partition_client.fetch_records(start, 1..100000, 10_000),
+                    )
+                    .await
+                    .map_err(|_| anyhow::anyhow!("Timeout fetching records"))?;
+                    if let Ok(records) = records {
                         let mut msgs = vec![];
                         for record_and_offset in records.0 {
                             if let Some(val) = record_and_offset.record.value {

@@ -1,0 +1,72 @@
+WEBVTT
+
+1
+00:00:00.000 --> 00:00:03.749
+<v SPEAKER>Welcome to PyCentric Vigil, our</v>
+<v SPEAKER>Fortune-500 standalone GPUI</v>
+
+2
+00:00:03.749 --> 00:00:07.498
+<v SPEAKER>observability and broker inspector.</v>
+
+3
+00:00:07.918 --> 00:00:12.608
+<v SPEAKER>Starting in Obsidian Dark, Vigil</v>
+<v SPEAKER>displays real-time TCP and RESP3</v>
+
+4
+00:00:12.608 --> 00:00:17.298
+<v SPEAKER>health probes across Kafka, Redis,</v>
+<v SPEAKER>RabbitMQ, and MongoDB alongside live</v>
+
+5
+00:00:17.298 --> 00:00:21.988
+<v SPEAKER>consumer lag and read-only payload</v>
+<v SPEAKER>inspection with automatic POPIA and</v>
+
+6
+00:00:21.988 --> 00:00:26.681
+<v SPEAKER>GDPR secret redaction.</v>
+
+7
+00:00:27.101 --> 00:00:30.661
+<v SPEAKER>Operators can switch between</v>
+<v SPEAKER>multi-cluster profiles and Daylight</v>
+
+8
+00:00:30.661 --> 00:00:34.221
+<v SPEAKER>Ivory or High-Contrast AAA themes</v>
+<v SPEAKER>with crisp one-pixel hairlines and</v>
+
+9
+00:00:34.221 --> 00:00:37.782
+<v SPEAKER>tabular telemetry.</v>
+
+10
+00:00:38.202 --> 00:00:41.504
+<v SPEAKER>In the Alerts and Settings panels,</v>
+<v SPEAKER>teams tune warning and critical lag</v>
+
+11
+00:00:41.504 --> 00:00:44.806
+<v SPEAKER>thresholds and bounded TCP probe</v>
+<v SPEAKER>timeouts with immediate SLA</v>
+
+12
+00:00:44.806 --> 00:00:48.108
+<v SPEAKER>recalculation.</v>
+
+13
+00:00:48.528 --> 00:00:53.353
+<v SPEAKER>Finally, the integrated ChronoTrace</v>
+<v SPEAKER>profiler visualizes collapsed-stack</v>
+
+14
+00:00:53.353 --> 00:00:58.178
+<v SPEAKER>FlameGraph frames, CPU and memory</v>
+<v SPEAKER>hotspots, and timeline telemetry,</v>
+
+15
+00:00:58.178 --> 00:01:03.004
+<v SPEAKER>delivering zero-mutation production</v>
+<v SPEAKER>observability out of the box.</v>

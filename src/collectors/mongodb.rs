@@ -2,6 +2,7 @@ use crate::collectors::state::AppState;
 use futures::StreamExt;
 use mongodb::bson::Document;
 use mongodb::{options::ClientOptions, Client};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -9,10 +10,18 @@ fn format_doc_json(doc: &Document) -> String {
     serde_json::to_string_pretty(doc).unwrap_or_else(|_| doc.to_string())
 }
 
-/// Spawns a background Tokio task polling MongoDB databases, collections, and sample docs into `state`.
-pub fn start_mongodb_collector(uri: String, state: Arc<Mutex<AppState>>) {
+/// Spawns a background Tokio task polling MongoDB / FerretDB databases, collections, and sample docs into `state`.
+pub fn start_mongodb_collector(
+    uri: String,
+    state: Arc<Mutex<AppState>>,
+    shutdown: Arc<AtomicBool>,
+) {
     tokio::spawn(async move {
         loop {
+            if shutdown.load(Ordering::SeqCst) {
+                tracing::info!("MongoDB collector shutting down gracefully");
+                break;
+            }
             match fetch_all(&uri, &state).await {
                 Ok(_) => {
                     if let Ok(mut s) = state.lock() {
@@ -33,7 +42,14 @@ pub fn start_mongodb_collector(uri: String, state: Arc<Mutex<AppState>>) {
                     }
                 }
             }
-            tokio::time::sleep(Duration::from_secs(5)).await;
+            tokio::select! {
+                _ = tokio::time::sleep(Duration::from_secs(5)) => {}
+                _ = async {
+                    while !shutdown.load(Ordering::SeqCst) {
+                        tokio::time::sleep(Duration::from_millis(100)).await;
+                    }
+                } => break,
+            }
         }
     });
 }
@@ -66,11 +82,10 @@ async fn fetch_all(uri: &str, state: &Arc<Mutex<AppState>>) -> anyhow::Result<()
         let db = client.database(&db_name);
 
         let mut colls = vec![];
-        if let Ok(Ok(collections)) =
-            tokio::time::timeout(Duration::from_secs(5), db.list_collection_names()).await
-        {
-            colls = collections;
-        }
+        let collections = tokio::time::timeout(Duration::from_secs(5), db.list_collection_names())
+            .await
+            .map_err(|_| anyhow::anyhow!("Timeout listing collections"))??;
+        colls = collections;
 
         if let Ok(mut s) = state.lock() {
             s.mongo_collections.insert(db_name.clone(), colls.clone());
@@ -80,22 +95,21 @@ async fn fetch_all(uri: &str, state: &Arc<Mutex<AppState>>) -> anyhow::Result<()
             let coll = db.collection::<Document>(&coll_name);
             let mut docs = vec![];
 
-            if let Ok(Ok(mut cursor)) =
+            let mut cursor =
                 tokio::time::timeout(Duration::from_secs(5), coll.find(mongodb::bson::doc! {}))
                     .await
-            {
-                let mut count = 0;
-                while let Some(doc_res) = cursor.next().await {
-                    let doc_res: Result<Document, mongodb::error::Error> = doc_res;
-                    if let Ok(d) = doc_res {
-                        docs.push(format_doc_json(&d));
-                        count += 1;
-                        if count >= 20 {
-                            break;
-                        }
-                    } else {
+                    .map_err(|_| anyhow::anyhow!("Timeout executing find"))??;
+            let mut count = 0;
+            while let Some(doc_res) = cursor.next().await {
+                let doc_res: Result<Document, mongodb::error::Error> = doc_res;
+                if let Ok(d) = doc_res {
+                    docs.push(format_doc_json(&d));
+                    count += 1;
+                    if count >= 20 {
                         break;
                     }
+                } else {
+                    break;
                 }
             }
 

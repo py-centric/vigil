@@ -5,8 +5,9 @@ schema_version = "1.0.0"
 license = "MIT"
 name = "vigil"
 version = "1.0.0"
-layer = "layer0_foundations"
-kind = "rust-cli"
+layer = "L0"
+engagement_tier = "internal"
+license_posture = "osi-permissive"
 
 [toolchain]
 task = ">=3.38.0"
@@ -16,6 +17,22 @@ rust = ">=1.85"
 profile = "package-build"
 config = ".cordon.toml"
 tier = "tier0"
+
+[surfaces.ui]
+status = "required"
+target = "rust-gpui"
+
+[surfaces.tui]
+status = "required"
+target = "rust-ratatui"
+
+[surfaces.cli]
+status = "required"
+target = "rust-clap"
+
+[surfaces.mcp]
+status = "none"
+target = "none"
 
 [tasks]
 install = "install"

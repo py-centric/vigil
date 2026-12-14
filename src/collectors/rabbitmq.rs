@@ -1,4 +1,5 @@
 use crate::collectors::state::AppState;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -11,9 +12,17 @@ fn mgmt_base_url(amqp_uri: &str) -> String {
 }
 
 /// Spawns a background Tokio task polling RabbitMQ queues and messages into `state`.
-pub fn start_rabbitmq_collector(uri: String, state: Arc<Mutex<AppState>>) {
+pub fn start_rabbitmq_collector(
+    uri: String,
+    state: Arc<Mutex<AppState>>,
+    shutdown: Arc<AtomicBool>,
+) {
     tokio::spawn(async move {
         loop {
+            if shutdown.load(Ordering::SeqCst) {
+                tracing::info!("RabbitMQ collector shutting down gracefully");
+                break;
+            }
             match fetch_all(&uri, &state).await {
                 Ok(_) => {
                     if let Ok(mut s) = state.lock() {
@@ -34,7 +43,14 @@ pub fn start_rabbitmq_collector(uri: String, state: Arc<Mutex<AppState>>) {
                     }
                 }
             }
-            tokio::time::sleep(Duration::from_secs(5)).await;
+            tokio::select! {
+                _ = tokio::time::sleep(Duration::from_secs(5)) => {}
+                _ = async {
+                    while !shutdown.load(Ordering::SeqCst) {
+                        tokio::time::sleep(Duration::from_millis(100)).await;
+                    }
+                } => break,
+            }
         }
     });
 }
@@ -54,17 +70,20 @@ async fn fetch_all(uri: &str, state: &Arc<Mutex<AppState>>) -> anyhow::Result<()
         .timeout(Duration::from_secs(5))
         .build()?;
 
-    let resp = client
-        .get(&url)
-        .basic_auth("guest", Some("guest"))
-        .send()
-        .await?;
+    let resp = tokio::time::timeout(
+        Duration::from_secs(5),
+        client.get(&url).basic_auth("guest", Some("guest")).send(),
+    )
+    .await
+    .map_err(|_| anyhow::anyhow!("Timeout connecting to RabbitMQ management API"))??;
 
     if !resp.status().is_success() {
         anyhow::bail!("RabbitMQ management API returned {}", resp.status());
     }
 
-    let queues: Vec<QueueInfo> = resp.json().await?;
+    let queues: Vec<QueueInfo> = tokio::time::timeout(Duration::from_secs(5), resp.json())
+        .await
+        .map_err(|_| anyhow::anyhow!("Timeout parsing RabbitMQ response"))??;
 
     let mut queue_list = Vec::new();
     let mut queue_names = Vec::new();

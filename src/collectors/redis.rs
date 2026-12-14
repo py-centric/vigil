@@ -1,12 +1,17 @@
 use crate::collectors::state::AppState;
 use redis::AsyncCommands;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 /// Spawns a background Tokio task polling Redis keys, memory stats, and streams into `state`.
-pub fn start_redis_collector(uri: String, state: Arc<Mutex<AppState>>) {
+pub fn start_redis_collector(uri: String, state: Arc<Mutex<AppState>>, shutdown: Arc<AtomicBool>) {
     tokio::spawn(async move {
         loop {
+            if shutdown.load(Ordering::SeqCst) {
+                tracing::info!("Redis collector shutting down gracefully");
+                break;
+            }
             match fetch_all(&uri, &state).await {
                 Ok(_) => {
                     if let Ok(mut s) = state.lock() {
@@ -27,7 +32,14 @@ pub fn start_redis_collector(uri: String, state: Arc<Mutex<AppState>>) {
                     }
                 }
             }
-            tokio::time::sleep(Duration::from_secs(5)).await;
+            tokio::select! {
+                _ = tokio::time::sleep(Duration::from_secs(5)) => {}
+                _ = async {
+                    while !shutdown.load(Ordering::SeqCst) {
+                        tokio::time::sleep(Duration::from_millis(100)).await;
+                    }
+                } => break,
+            }
         }
     });
 }
@@ -42,7 +54,15 @@ async fn fetch_all(uri: &str, state: &Arc<Mutex<AppState>>) -> anyhow::Result<()
     .await
     .map_err(|_| anyhow::anyhow!("Timeout connecting to Redis"))??;
 
-    let info: String = redis::cmd("INFO").query_async(&mut con).await?;
+    // Set response timeout on the connection
+    con.set_response_timeout(Duration::from_secs(3));
+
+    let info: String = tokio::time::timeout(
+        Duration::from_secs(3),
+        redis::cmd("INFO").query_async(&mut con),
+    )
+    .await
+    .map_err(|_| anyhow::anyhow!("Timeout executing INFO"))??;
     let mut memory_human = String::from("0KB");
     for line in info.lines() {
         if line.starts_with("used_memory_human:") {
@@ -51,11 +71,15 @@ async fn fetch_all(uri: &str, state: &Arc<Mutex<AppState>>) -> anyhow::Result<()
     }
 
     let mut db_count = 16;
-    let db_conf: Result<Vec<String>, _> = redis::cmd("CONFIG")
-        .arg("GET")
-        .arg("databases")
-        .query_async(&mut con)
-        .await;
+    let db_conf: Result<Vec<String>, _> = tokio::time::timeout(
+        Duration::from_secs(3),
+        redis::cmd("CONFIG")
+            .arg("GET")
+            .arg("databases")
+            .query_async(&mut con),
+    )
+    .await
+    .map_err(|_| anyhow::anyhow!("Timeout executing CONFIG GET"))?;
     if let Ok(conf) = db_conf {
         if conf.len() == 2 {
             db_count = conf[1].parse::<usize>().unwrap_or(16);
@@ -68,10 +92,12 @@ async fn fetch_all(uri: &str, state: &Arc<Mutex<AppState>>) -> anyhow::Result<()
     }
 
     // Try to get active DBs
-    let keyspace: String = redis::cmd("INFO")
-        .arg("keyspace")
-        .query_async(&mut con)
-        .await?;
+    let keyspace: String = tokio::time::timeout(
+        Duration::from_secs(3),
+        redis::cmd("INFO").arg("keyspace").query_async(&mut con),
+    )
+    .await
+    .map_err(|_| anyhow::anyhow!("Timeout executing INFO keyspace"))??;
     let mut active_dbs = vec![];
     for line in keyspace.lines() {
         if line.starts_with("db") {
@@ -91,56 +117,97 @@ async fn fetch_all(uri: &str, state: &Arc<Mutex<AppState>>) -> anyhow::Result<()
     };
     for db_idx in dbs_to_fetch {
         tracing::debug!("Redis: selecting DB {}", db_idx);
-        let _: redis::Value = redis::cmd("SELECT")
-            .arg(db_idx)
-            .query_async(&mut con)
-            .await?;
+        let _: redis::Value = tokio::time::timeout(
+            Duration::from_secs(3),
+            redis::cmd("SELECT").arg(db_idx).query_async(&mut con),
+        )
+        .await
+        .map_err(|_| anyhow::anyhow!("Timeout selecting DB"))??;
 
         let mut keys: Vec<String> = vec![];
-        let scan_res: Result<(String, Vec<String>), _> = redis::cmd("SCAN")
-            .arg("0")
-            .arg("COUNT")
-            .arg("20")
-            .query_async(&mut con)
-            .await;
+        let scan_res: Result<(String, Vec<String>), _> = tokio::time::timeout(
+            Duration::from_secs(3),
+            redis::cmd("SCAN")
+                .arg("0")
+                .arg("COUNT")
+                .arg("20")
+                .query_async(&mut con),
+        )
+        .await
+        .map_err(|_| anyhow::anyhow!("Timeout executing SCAN"))?;
         if let Ok(iter) = scan_res {
             keys = iter.1;
         }
         let mut typed_keys = vec![];
 
         for key in keys.iter().take(20) {
-            let key_type: String = redis::cmd("TYPE")
-                .arg(key as &str)
-                .query_async(&mut con)
-                .await?;
+            let key_type: String = tokio::time::timeout(
+                Duration::from_secs(3),
+                redis::cmd("TYPE").arg(key as &str).query_async(&mut con),
+            )
+            .await
+            .map_err(|_| anyhow::anyhow!("Timeout executing TYPE"))??;
             typed_keys.push((key.clone(), key_type.clone()));
 
             let val_str = match key_type.as_str() {
                 "string" => {
-                    let v: String = con
-                        .get(key as &str)
-                        .await
-                        .unwrap_or_else(|_| "".to_string());
+                    let v: String =
+                        tokio::time::timeout(Duration::from_secs(3), con.get(key as &str))
+                            .await
+                            .map_err(|_| anyhow::anyhow!("Timeout executing GET"))?
+                            .unwrap_or_else(|_| "".to_string());
                     v
                 }
                 "hash" => {
                     let v: std::collections::HashMap<String, String> =
-                        con.hgetall(key as &str).await.unwrap_or_default();
+                        tokio::time::timeout(Duration::from_secs(3), con.hgetall(key as &str))
+                            .await
+                            .map_err(|_| anyhow::anyhow!("Timeout executing HGETALL"))?
+                            .unwrap_or_default();
                     format!("{:?}", v)
                 }
                 "list" => {
-                    let v: Vec<String> = con.lrange(key as &str, 0, 10).await.unwrap_or_default();
+                    let v: Vec<String> = tokio::time::timeout(
+                        Duration::from_secs(3),
+                        con.lrange(key as &str, 0, 10),
+                    )
+                    .await
+                    .map_err(|_| anyhow::anyhow!("Timeout executing LRANGE"))?
+                    .unwrap_or_default();
                     format!("{:?}", v)
                 }
                 "set" => {
-                    let v: Vec<String> = con.smembers(key as &str).await.unwrap_or_default();
+                    let v: Vec<String> =
+                        tokio::time::timeout(Duration::from_secs(3), con.smembers(key as &str))
+                            .await
+                            .map_err(|_| anyhow::anyhow!("Timeout executing SMEMBERS"))?
+                            .unwrap_or_default();
                     format!("{:?}", v)
                 }
                 "zset" => {
-                    let v: Vec<(String, f64)> = con
-                        .zrange_withscores(key as &str, 0, 10)
-                        .await
-                        .unwrap_or_default();
+                    let v: Vec<(String, f64)> = tokio::time::timeout(
+                        Duration::from_secs(3),
+                        con.zrange_withscores(key as &str, 0, 10),
+                    )
+                    .await
+                    .map_err(|_| anyhow::anyhow!("Timeout executing ZRANGE"))?
+                    .unwrap_or_default();
+                    format!("{:?}", v)
+                }
+                "stream" => {
+                    let v: Vec<redis::streams::StreamRangeReply> = tokio::time::timeout(
+                        Duration::from_secs(3),
+                        redis::cmd("XRANGE")
+                            .arg(key as &str)
+                            .arg("-")
+                            .arg("+")
+                            .arg("COUNT")
+                            .arg("10")
+                            .query_async(&mut con),
+                    )
+                    .await
+                    .map_err(|_| anyhow::anyhow!("Timeout executing XRANGE"))?
+                    .unwrap_or_default();
                     format!("{:?}", v)
                 }
                 _ => "(unsupported type)".to_string(),
@@ -153,6 +220,36 @@ async fn fetch_all(uri: &str, state: &Arc<Mutex<AppState>>) -> anyhow::Result<()
 
         if let Ok(mut s) = state.lock() {
             s.redis_keys.insert(db_idx, typed_keys);
+        }
+    }
+
+    // Fetch Redis Streams
+    let streams: Vec<String> = tokio::time::timeout(
+        Duration::from_secs(3),
+        redis::cmd("KEYS").arg("stream:*").query_async(&mut con),
+    )
+    .await
+    .map_err(|_| anyhow::anyhow!("Timeout executing KEYS"))?
+    .unwrap_or_default();
+    if let Ok(mut s) = state.lock() {
+        s.redis_streams = streams.clone();
+    }
+    for stream in streams {
+        let entries: Vec<String> = tokio::time::timeout(
+            Duration::from_secs(3),
+            redis::cmd("XRANGE")
+                .arg(&stream)
+                .arg("-")
+                .arg("+")
+                .arg("COUNT")
+                .arg("20")
+                .query_async(&mut con),
+        )
+        .await
+        .map_err(|_| anyhow::anyhow!("Timeout executing XRANGE for stream"))?
+        .unwrap_or_default();
+        if let Ok(mut s) = state.lock() {
+            s.redis_stream_entries.insert(stream, entries);
         }
     }
 
