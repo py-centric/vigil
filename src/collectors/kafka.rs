@@ -44,7 +44,8 @@ pub fn start_kafka_collector(uri: String, state: Arc<Mutex<AppState>>, shutdown:
     });
 }
 
-async fn fetch_all(brokers: &str, state: &Arc<Mutex<AppState>>) -> anyhow::Result<()> {
+/// Execute one synchronous Kafka collection cycle against `brokers`.
+pub async fn fetch_all(brokers: &str, state: &Arc<Mutex<AppState>>) -> anyhow::Result<()> {
     tracing::debug!("Kafka: connecting to brokers: {}", brokers);
     let client_builder = ClientBuilder::new(vec![brokers.to_string()]);
     let client = tokio::time::timeout(Duration::from_secs(5), client_builder.build())

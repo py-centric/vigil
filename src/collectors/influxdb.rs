@@ -68,7 +68,8 @@ pub fn start_influxdb_collector(
     });
 }
 
-async fn fetch_all(
+/// Execute one synchronous InfluxDB collection cycle against `uri`.
+pub async fn fetch_all(
     uri: &str,
     token: &Option<String>,
     state: &Arc<Mutex<AppState>>,

@@ -7,6 +7,8 @@ use std::fs;
 pub struct AppConfig {
     /// Redis / Valkey connection URL override.
     pub redis: Option<String>,
+    /// Explicit Valkey connection URL alias.
+    pub valkey: Option<String>,
     /// MongoDB / FerretDB connection URI override.
     pub mongodb: Option<String>,
     /// Comma-separated Kafka broker addresses.
@@ -24,7 +26,7 @@ pub struct AppConfig {
 #[command(author, version, about, long_about = None)]
 pub struct CliArgs {
     /// Redis / Valkey connection URL or port
-    #[arg(long)]
+    #[arg(long, visible_alias = "valkey")]
     pub redis: Option<String>,
 
     /// MongoDB / FerretDB connection URL
@@ -50,6 +52,14 @@ pub struct CliArgs {
     /// Set a trace ID to filter logs or Gantt view
     #[arg(long)]
     pub trace_id: Option<String>,
+
+    /// Collect one bounded telemetry snapshot across endpoints and print strict JSON to stdout
+    #[arg(long)]
+    pub snapshot: bool,
+
+    /// Collect one bounded telemetry snapshot and print Prometheus exposition metrics to stdout
+    #[arg(long)]
+    pub prometheus: bool,
 }
 
 /// Resolved runtime connection configuration merged from CLI flags, `config.toml`, and defaults.
@@ -69,6 +79,10 @@ pub struct Config {
     pub influxdb_token: Option<String>,
     /// Optional trace ID filter for log and Gantt inspection.
     pub trace_id: Option<String>,
+    /// Print one JSON telemetry snapshot and exit.
+    pub snapshot: bool,
+    /// Print one Prometheus exposition snapshot and exit.
+    pub prometheus: bool,
 }
 
 impl Config {
@@ -88,6 +102,7 @@ impl Config {
         Self {
             redis: cli
                 .redis
+                .or(toml_cfg.valkey)
                 .or(toml_cfg.redis)
                 .unwrap_or_else(|| "redis://127.0.0.1:6379".to_string()),
             mongodb: cli
@@ -111,6 +126,8 @@ impl Config {
                 .or(toml_cfg.influxdb_token)
                 .or_else(|| std::env::var("INFLUXDB_TOKEN").ok()),
             trace_id: cli.trace_id,
+            snapshot: cli.snapshot,
+            prometheus: cli.prometheus,
         }
     }
 }

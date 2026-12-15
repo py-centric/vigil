@@ -61,7 +61,8 @@ struct QueueInfo {
     messages: u64,
 }
 
-async fn fetch_all(uri: &str, state: &Arc<Mutex<AppState>>) -> anyhow::Result<()> {
+/// Execute one synchronous RabbitMQ collection cycle against `uri`.
+pub async fn fetch_all(uri: &str, state: &Arc<Mutex<AppState>>) -> anyhow::Result<()> {
     tracing::debug!("RabbitMQ: connecting to management API from {}", uri);
     let base = mgmt_base_url(uri);
     let url = format!("{}/api/queues", base);

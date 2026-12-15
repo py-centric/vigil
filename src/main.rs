@@ -17,6 +17,17 @@ async fn main() -> Result<()> {
     // Parse CLI config + TOML config
     let config = Config::load();
 
+    if config.snapshot {
+        let snap = vigil::snapshot::collect_snapshot(&config).await;
+        println!("{}", serde_json::to_string_pretty(&snap)?);
+        return Ok(());
+    }
+    if config.prometheus {
+        let snap = vigil::snapshot::collect_snapshot(&config).await;
+        print!("{}", vigil::snapshot::format_prometheus(&snap));
+        return Ok(());
+    }
+
     // Setup logging
     let _guard = setup_logging(&config)?;
 

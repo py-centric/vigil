@@ -116,6 +116,8 @@ async fn ac2_threshold_alert_severity_and_filtering() {
         influxdb: "http://127.0.0.1:8086".to_string(),
         influxdb_token: None,
         trace_id: None,
+        snapshot: false,
+        prometheus: false,
     };
     let shutdown = Arc::new(AtomicBool::new(false));
     let mut app = App::new(config, shutdown);
@@ -167,6 +169,7 @@ fn ac3_bounded_history_and_deterministic_snapshot() {
 fn ac4_config_profile_loading_and_round_trip_serialization() {
     let config = AppConfig {
         redis: Some("redis://127.0.0.1:6380".to_string()),
+        valkey: None,
         mongodb: Some("mongodb://127.0.0.1:27018".to_string()),
         kafka: Some("127.0.0.1:9093".to_string()),
         rabbitmq: Some("amqp://guest:guest@127.0.0.1:5673/%2f".to_string()),

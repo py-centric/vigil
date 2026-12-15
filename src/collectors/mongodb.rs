@@ -54,7 +54,8 @@ pub fn start_mongodb_collector(
     });
 }
 
-async fn fetch_all(uri: &str, state: &Arc<Mutex<AppState>>) -> anyhow::Result<()> {
+/// Execute one synchronous MongoDB / FerretDB collection cycle against `uri`.
+pub async fn fetch_all(uri: &str, state: &Arc<Mutex<AppState>>) -> anyhow::Result<()> {
     tracing::debug!("MongoDB: connecting to {}", uri);
     let client_options = tokio::time::timeout(Duration::from_secs(5), ClientOptions::parse(uri))
         .await

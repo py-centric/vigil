@@ -44,7 +44,8 @@ pub fn start_redis_collector(uri: String, state: Arc<Mutex<AppState>>, shutdown:
     });
 }
 
-async fn fetch_all(uri: &str, state: &Arc<Mutex<AppState>>) -> anyhow::Result<()> {
+/// Execute one synchronous Valkey / Redis collection cycle against `uri`.
+pub async fn fetch_all(uri: &str, state: &Arc<Mutex<AppState>>) -> anyhow::Result<()> {
     tracing::debug!("Redis: connecting to {}", uri);
     let client = redis::Client::open(uri)?;
     let mut con = tokio::time::timeout(
