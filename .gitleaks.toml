@@ -1,0 +1,7 @@
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Verified synthetic demo payload token in historical HTML showcase"
+regexes = ['''tok_live_9821a7c''']
+paths = ['''^docs/ga-evidence/showcase\.html$''']

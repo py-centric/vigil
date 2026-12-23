@@ -11,3 +11,7 @@ Before opening a pull request, ensure all checks pass locally:
 3. **Tests & Linting**: Run `task test` and `task lint` (or repository CI) with zero warnings or failures.
 4. **OSI License Purity (`[INV-LICENSE-OSI]`)**: Do not introduce proprietary `pc_*` dependencies.
 5. **Conventional Commits**: Format commit messages as `type(scope): summary`.
+
+## Contributions Policy
+
+This repository is published as open source for transparency and public use. Unsolicited pull requests and feature requests **may not be accepted** or reviewed and may be closed at the maintainer's sole discretion.

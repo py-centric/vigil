@@ -523,7 +523,7 @@
 
   const RESOURCES = [
     { broker: "Kafka", name: "payments.settlement.v1", group: "cg-settlement-ledger", parts: 12, tps: 4820, lag: 1420,
-      payload: { event: "settlement.posted", amount_cents: 125000, currency: "ZAR", token: "tok_live_9821a7c" } },
+      payload: { event: "settlement.posted", amount_cents: 125000, currency: "ZAR", token: "tok_demo_redacted" } },
     { broker: "Kafka", name: "audit.events.immutable", group: "cg-compliance-sink", parts: 6, tps: 1940, lag: 12,
       payload: { event: "policy.verified", actor: "cordon-daemon", result: "allow" } },
     { broker: "Redis", name: "stream:telemetry:ingest", group: "cg-metrics-rollup", parts: 48, tps: 12450, lag: 240,

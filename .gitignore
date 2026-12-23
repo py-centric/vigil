@@ -6,3 +6,13 @@ dist/
 .gemini/
 tea.db
 tests/.tea-cache/
+
+# OSS publish hygiene
+tea.db-shm
+tea.db-wal
+.opencode/
+.idea/
+.env
+.env.local
+*.key
+*.pem

@@ -46,3 +46,9 @@ Vigil merges CLI flags, an optional `config.toml` in the working directory, and 
 Vigil is distributed under the MIT License (SPDX: `MIT`, OSI-permissive). See [LICENSE](LICENSE) for the full text.
 
 The GPUI companion (`crates/vigil-gpui`) builds directly on upstream Zed `gpui` + `gpui_platform` (Apache-2.0, rev `a3ce8d5e88e35697b2ba1cf9cb3c6816089b8281`) with no proprietary or GPL dependencies.
+
+## Contributions Policy
+
+This repository is published as open source for transparency and public use. It is **not** guaranteed to be an open-contribution project. Unsolicited pull requests and feature requests **may not be accepted** or reviewed and may be closed at the maintainer's sole discretion.
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for details. Security issues should be reported privately via GitHub Private Vulnerability Reporting as described in [SECURITY.md](SECURITY.md).
